@@ -1470,6 +1470,12 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
     });
 
     $("#accountBtn").addEventListener("click", () => openAuthModal());
+    $("#toggleAuthPw").addEventListener("click", () => {
+      const inp = $("#authPassword");
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      $("#toggleAuthPw").textContent = show ? "🙈" : "👁️";
+    });
     $("#authTabLogin").addEventListener("click", () => setAuthMode("login"));
     $("#authTabRegister").addEventListener("click", () => setAuthMode("register"));
     $("#closeAuthModalBtn").addEventListener("click", () => $("#authModal").close());

@@ -30,6 +30,14 @@
     .admin-input:focus { border-color: #6142ff; box-shadow: 0 0 0 3px rgba(97, 66, 255, 0.28); }
     .admin-field { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 1rem; }
     .admin-field span { font-size: 0.82rem; color: #b5b5b5; }
+    .pw-wrap { position: relative; display: flex; align-items: center; }
+    .pw-wrap .admin-input { padding-right: 44px; }
+    .pw-toggle {
+      position: absolute; right: 6px; width: 34px; height: 34px; border: none;
+      background: transparent; color: #9c9c9c; border-radius: 8px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .pw-toggle:hover { color: #ffffff; background: rgba(255, 255, 255, 0.08); }
     .admin-err { color: #ff6b78; font-size: 0.86rem; margin: 0 0 0.9rem; }
     .admin-dash-head {
       display: flex; align-items: center; justify-content: space-between;
@@ -67,7 +75,10 @@
         </label>
         <label class="admin-field">
           <span>Passwort</span>
-          <input type="password" id="adminPass" class="admin-input" required autocomplete="current-password">
+          <div class="pw-wrap">
+            <input type="password" id="adminPass" class="admin-input" required autocomplete="current-password">
+            <button type="button" class="pw-toggle" id="toggleAdminPw" aria-label="Passwort anzeigen" title="Passwort anzeigen">👁️</button>
+          </div>
         </label>
         <p id="adminErr" class="admin-err hidden">Ungültiger Benutzername oder falsches Passwort.</p>
         <button type="submit" class="btn btn-primary" style="width:100%;">Als Admin anmelden →</button>
@@ -184,10 +195,17 @@
         });
       }
 
+      document.getElementById("toggleAdminPw").addEventListener("click", () => {
+        const inp = document.getElementById("adminPass");
+        const show = inp.type === "password";
+        inp.type = show ? "text" : "password";
+        document.getElementById("toggleAdminPw").textContent = show ? "🙈" : "👁️";
+      });
+
       document.getElementById("adminLoginForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const user = document.getElementById("adminUser").value.trim();
-        const pass = document.getElementById("adminPass").value;
+        const pass = document.getElementById("adminPass").value.trim();
         const hash = await sha256Hex(`${user.toLowerCase()}:${pass}`);
         const err = document.getElementById("adminErr");
         if (hash !== ADMIN_HASH) {

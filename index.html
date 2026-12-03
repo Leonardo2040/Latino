@@ -544,7 +544,10 @@
         </label>
         <label class="field full">
           <span>Passwort *</span>
-          <input type="password" id="authPassword" class="clean-input" required minlength="4" placeholder="Dein Passwort" autocomplete="current-password">
+          <div class="pw-input-wrap">
+            <input type="password" id="authPassword" class="clean-input" required minlength="4" placeholder="Dein Passwort" autocomplete="current-password">
+            <button type="button" class="pw-toggle-light" id="toggleAuthPw" aria-label="Passwort anzeigen" title="Passwort anzeigen">👁️</button>
+          </div>
         </label>
       </div>
 
