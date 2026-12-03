@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Latino Admin — Bücher prüfen &amp; verwalten</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    body { background: #000000; color: #ffffff; min-height: 100vh; }
+    .admin-shell { max-width: 960px; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+    .admin-login-box {
+      max-width: 440px;
+      margin: 5rem auto;
+      background: #121212;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 24px;
+      padding: 2rem;
+      box-shadow: 0 0 60px rgba(97, 66, 255, 0.25);
+    }
+    .admin-login-box h1 { font-size: 1.75rem; margin: 0.6rem 0 0.35rem; letter-spacing: -0.025em; }
+    .admin-login-box p { color: #9c9c9c; font-size: 0.92rem; margin: 0 0 1.4rem; }
+    .admin-input {
+      width: 100%; height: 44px; padding: 0 0.9rem; border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.16); background: #1d1d1d; color: #fff;
+      font-family: inherit; font-size: 0.95rem; outline: none;
+    }
+    .admin-input:focus { border-color: #6142ff; box-shadow: 0 0 0 3px rgba(97, 66, 255, 0.28); }
+    .admin-field { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 1rem; }
+    .admin-field span { font-size: 0.82rem; color: #b5b5b5; }
+    .admin-err { color: #ff6b78; font-size: 0.86rem; margin: 0 0 0.9rem; }
+    .admin-dash-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 1rem; flex-wrap: wrap; margin-bottom: 2rem;
+      padding-bottom: 1.25rem; border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .admin-card {
+      background: #141414; border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 20px; padding: 1.4rem; margin-bottom: 1rem;
+      display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;
+    }
+    .admin-card h3 { margin: 0.35rem 0 0.2rem; font-size: 1.15rem; }
+    .admin-card p { margin: 0; color: #9c9c9c; font-size: 0.88rem; }
+    .admin-card-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="admin-shell">
+    <!-- Admin Login -->
+    <div id="adminLoginView" class="admin-login-box">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="mark-sq mark-sq-back"></span>
+          <span class="mark-sq mark-sq-front"></span>
+        </span>
+        <span class="brand-name">Latino Admin</span>
+      </div>
+      <h1>Admin-Anmeldung</h1>
+      <p>Geschützter Bereich zum Prüfen und Freigeben eingereichter öffentlicher Bücher.</p>
+
+      <form id="adminLoginForm">
+        <label class="admin-field">
+          <span>Benutzername</span>
+          <input type="text" id="adminUser" class="admin-input" required autocomplete="username">
+        </label>
+        <label class="admin-field">
+          <span>Passwort</span>
+          <input type="password" id="adminPass" class="admin-input" required autocomplete="current-password">
+        </label>
+        <p id="adminErr" class="admin-err hidden">Ungültiger Benutzername oder falsches Passwort.</p>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Als Admin anmelden →</button>
+      </form>
+      <div style="margin-top: 1.1rem; text-align: center;">
+        <a href="../" style="color: #8f8f8f; font-size: 0.86rem; text-decoration: none;">← Zurück zu Latino</a>
+      </div>
+    </div>
+
+    <!-- Admin Dashboard -->
+    <div id="adminDashView" class="hidden">
+      <div class="admin-dash-head">
+        <div>
+          <span class="chip chip-violet">Admin-Bereich</span>
+          <h1 style="margin: 0.4rem 0 0; font-size: 2rem;">Bücher-Prüfung</h1>
+        </div>
+        <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+          <a href="../" class="btn btn-primary">Zur App (als Admin) →</a>
+          <button class="btn btn-ghost-dark" id="adminLogoutBtn">Abmelden</button>
+        </div>
+      </div>
+
+      <h2 style="font-size: 1.15rem; margin-bottom: 0.85rem;">Ausstehende öffentliche Bücher</h2>
+      <div id="pendingBooksContainer"></div>
+
+      <h2 style="font-size: 1.15rem; margin: 2rem 0 0.85rem;">Alle Bücher im System</h2>
+      <div id="allBooksContainer"></div>
+    </div>
+  </div>
+
+  <script src="../vocab.js"></script>
+  <script>
+    (() => {
+      "use strict";
+      const ADMIN_HASH = "11f50cf8f0fa515f73870f0e63f085c2ce2c1318e0d1aea343998a2e1a1a1357";
+      const KEYS = { books: "latino_books_v2", user: "latino_user_v1" };
+
+      async function sha256Hex(str) {
+        const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+      }
+
+      function getBooks() {
+        try {
+          const b = JSON.parse(localStorage.getItem(KEYS.books));
+          if (Array.isArray(b) && b.length) return b;
+        } catch {}
+        return structuredClone(window.DEFAULT_BOOKS || []);
+      }
+
+      function saveBooks(b) { localStorage.setItem(KEYS.books, JSON.stringify(b)); }
+
+      function escapeHtml(s) {
+        return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+
+      function isAdminLoggedIn() {
+        try {
+          const u = JSON.parse(localStorage.getItem(KEYS.user));
+          return u && u.role === "admin";
+        } catch { return false; }
+      }
+
+      function renderDash() {
+        document.getElementById("adminLoginView").classList.add("hidden");
+        document.getElementById("adminDashView").classList.remove("hidden");
+
+        const books = getBooks();
+        const pending = books.filter((b) => b.status === "pending");
+        const pWrap = document.getElementById("pendingBooksContainer");
+        const aWrap = document.getElementById("allBooksContainer");
+
+        pWrap.innerHTML = pending.length ? "" : `<p style="color:#8f8f8f;">Aktuell warten keine Bücher auf Freigabe.</p>`;
+        pending.forEach((b) => {
+          const el = document.createElement("div");
+          el.className = "admin-card";
+          el.innerHTML = `
+            <div>
+              <span class="chip chip-amber">In Prüfung</span>
+              <h3>${escapeHtml(b.title)}</h3>
+              <p>${escapeHtml(b.subtitle || "")} · ${b.words.length} Vokabeln · von ${escapeHtml(b.author || "Nutzer")}</p>
+            </div>
+            <div class="admin-card-actions">
+              <button class="btn btn-primary btn-sm ok-btn">✓ Freigeben</button>
+              <button class="btn btn-ghost-dark btn-sm no-btn">✕ Ablehnen</button>
+            </div>
+          `;
+          el.querySelector(".ok-btn").addEventListener("click", () => {
+            b.visibility = "public"; b.status = "approved"; saveBooks(books); renderDash();
+          });
+          el.querySelector(".no-btn").addEventListener("click", () => {
+            b.visibility = "private"; b.status = "private"; saveBooks(books); renderDash();
+          });
+          pWrap.appendChild(el);
+        });
+
+        aWrap.innerHTML = "";
+        books.forEach((b) => {
+          const badge = b.status === "approved"
+            ? `<span class="chip chip-mint">Öffentlich · Geprüft</span>`
+            : b.status === "pending"
+              ? `<span class="chip chip-amber">In Prüfung</span>`
+              : `<span class="chip chip-neutral">Privat</span>`;
+          const el = document.createElement("div");
+          el.className = "admin-card";
+          el.innerHTML = `
+            <div>
+              ${badge}
+              <h3>${escapeHtml(b.title)}</h3>
+              <p>${escapeHtml(b.subtitle || "")} · ${b.words.length} Vokabeln · von ${escapeHtml(b.author || "Latino")}</p>
+            </div>
+          `;
+          aWrap.appendChild(el);
+        });
+      }
+
+      document.getElementById("adminLoginForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const user = document.getElementById("adminUser").value.trim();
+        const pass = document.getElementById("adminPass").value;
+        const hash = await sha256Hex(`${user.toLowerCase()}:${pass}`);
+        const err = document.getElementById("adminErr");
+        if (hash !== ADMIN_HASH) {
+          err.classList.remove("hidden");
+          return;
+        }
+        err.classList.add("hidden");
+        localStorage.setItem(KEYS.user, JSON.stringify({ username: user, role: "admin" }));
+        renderDash();
+      });
+
+      document.getElementById("adminLogoutBtn").addEventListener("click", () => {
+        localStorage.removeItem(KEYS.user);
+        location.reload();
+      });
+
+      if (isAdminLoggedIn()) renderDash();
+    })();
+  </script>
+</body>
+</html>

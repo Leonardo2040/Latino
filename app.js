@@ -12,6 +12,7 @@
     stats: "latino_stats_v2",
     prefs: "latino_prefs_v2",
     user: "latino_user_v1",
+    accounts: "latino_accounts_v1",
     apiKey: "latino_gemini_api_key"
   };
 
@@ -233,6 +234,14 @@
   }
 
   // -------------------- Account / Auth --------------------
+  let authMode = "login"; // "login" | "register"
+
+  async function sha256Hex(str) {
+    const data = new TextEncoder().encode(str);
+    const buf = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
   function updateAccountUI() {
     const dot = $("#accountDot");
     const label = $("#accountLabel");
@@ -245,31 +254,72 @@
     }
   }
 
+  function setAuthMode(mode) {
+    authMode = mode;
+    $("#authTabLogin").classList.toggle("active", mode === "login");
+    $("#authTabRegister").classList.toggle("active", mode === "register");
+    $("#authSubmitBtn").textContent = mode === "login" ? "Anmelden" : "Konto erstellen";
+    $("#authPassword").setAttribute("autocomplete", mode === "login" ? "current-password" : "new-password");
+    $("#authErrorMsg").classList.add("hidden");
+  }
+
   function openAuthModal(onSuccess = null) {
     pendingAfterLogin = onSuccess;
     $("#authUsername").value = currentUser?.username || "";
-    $("#authRole").value = currentUser?.role || "user";
-    $("#authApiKey").value = localStorage.getItem(STORAGE_KEYS.apiKey) || "";
+    $("#authPassword").value = "";
+    $("#authErrorMsg").classList.add("hidden");
     $("#logoutBtn").classList.toggle("hidden", !currentUser);
-    $("#authModalTitle").textContent = currentUser ? "Konto & Einstellungen" : "Bei Latino anmelden";
+    $("#authModalTitle").textContent = currentUser ? "Konto verwalten" : "Bei Latino anmelden";
+    setAuthMode("login");
     $("#authModal").showModal();
     $("#authUsername").focus();
   }
 
-  function handleAuthSubmit(e) {
+  async function handleAuthSubmit(e) {
     e.preventDefault();
     const username = $("#authUsername").value.trim();
-    if (!username) return;
-    let role = $("#authRole").value;
-    if (username.toLowerCase() === "leonardo2040") role = "admin";
-    const apiKey = $("#authApiKey").value.trim();
-    if (apiKey) localStorage.setItem(STORAGE_KEYS.apiKey, apiKey);
+    const password = $("#authPassword").value;
+    const errEl = $("#authErrorMsg");
+    errEl.classList.add("hidden");
 
-    currentUser = { username, role };
+    if (!username || password.length < 4) {
+      errEl.textContent = "Bitte Benutzername und ein Passwort (mind. 4 Zeichen) eingeben.";
+      errEl.classList.remove("hidden");
+      return;
+    }
+
+    const accounts = safeParse(localStorage.getItem(STORAGE_KEYS.accounts)) || {};
+    const key = username.toLowerCase();
+    const hash = await sha256Hex(`${key}:${password}`);
+
+    if (authMode === "register") {
+      if (accounts[key]) {
+        errEl.textContent = "Dieser Benutzername existiert bereits. Bitte melde dich an.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      accounts[key] = { username, passwordHash: hash, role: "user", createdAt: Date.now() };
+      localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(accounts));
+      currentUser = { username, role: "user" };
+    } else {
+      const existing = accounts[key];
+      if (!existing) {
+        errEl.textContent = "Konto nicht gefunden. Wechsle oben auf „Registrieren“, um ein neues Konto anzulegen.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      if (existing.passwordHash !== hash) {
+        errEl.textContent = "Falsches Passwort.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      currentUser = { username: existing.username, role: "user" };
+    }
+
     saveUser();
     updateAccountUI();
     $("#authModal").close();
-    showToast(`Willkommen, ${username}${role === "admin" ? " (Admin)" : ""}!`);
+    showToast(`Willkommen, ${currentUser.username}!`);
 
     if (typeof pendingAfterLogin === "function") {
       const cb = pendingAfterLogin;
@@ -1408,6 +1458,8 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
     });
 
     $("#accountBtn").addEventListener("click", () => openAuthModal());
+    $("#authTabLogin").addEventListener("click", () => setAuthMode("login"));
+    $("#authTabRegister").addEventListener("click", () => setAuthMode("register"));
     $("#closeAuthModalBtn").addEventListener("click", () => $("#authModal").close());
     $("#cancelAuthBtn").addEventListener("click", () => $("#authModal").close());
     $("#authModal").addEventListener("click", (e) => { if (e.target === $("#authModal")) $("#authModal").close(); });

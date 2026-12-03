@@ -530,31 +530,31 @@
         <button type="button" class="icon-close-btn" id="closeAuthModalBtn" aria-label="Schließen">✕</button>
       </div>
 
-      <p class="modal-sub">Melde dich an, um eigene Bücher anzulegen, Vokabel-Fotos mit der KI zu scannen oder Bücher öffentlich einzureichen.</p>
+      <p class="modal-sub" id="authModalSub">Melde dich an oder erstelle ein neues Konto, um eigene Bücher anzulegen und Vokabeln per Foto zu scannen.</p>
+
+      <div class="segmented-tray" style="margin-bottom: 1rem; width: 100%;" role="tablist">
+        <button type="button" class="seg-btn active" id="authTabLogin" style="flex:1;">Anmelden</button>
+        <button type="button" class="seg-btn" id="authTabRegister" style="flex:1;">Registrieren</button>
+      </div>
 
       <div class="form-grid">
         <label class="field full">
           <span>Benutzername *</span>
-          <input type="text" id="authUsername" class="clean-input" required placeholder="z. B. Leonardo2040 oder dein Name">
+          <input type="text" id="authUsername" class="clean-input" required placeholder="Dein Benutzername" autocomplete="username">
         </label>
         <label class="field full">
-          <span>Rolle</span>
-          <select id="authRole" class="clean-select">
-            <option value="user">Schüler / Nutzer</option>
-            <option value="admin">Admin (Bücher prüfen &amp; freigeben)</option>
-          </select>
-        </label>
-        <label class="field full">
-          <span>Gemini API-Key für KI-Foto-Scanner <small>(optional, bleibt nur lokal im Browser)</small></span>
-          <input type="password" id="authApiKey" class="clean-input" placeholder="AIza...">
+          <span>Passwort *</span>
+          <input type="password" id="authPassword" class="clean-input" required minlength="4" placeholder="Dein Passwort" autocomplete="current-password">
         </label>
       </div>
+
+      <p id="authErrorMsg" class="hidden" style="color: var(--danger); font-size: 0.85rem; margin: 0.75rem 0 0;"></p>
 
       <div class="modal-footer between">
         <button type="button" class="btn btn-secondary danger-btn hidden" id="logoutBtn">Abmelden</button>
         <div class="modal-footer-right">
           <button type="button" class="btn btn-secondary" id="cancelAuthBtn">Abbrechen</button>
-          <button type="submit" class="btn btn-primary">Anmelden</button>
+          <button type="submit" class="btn btn-primary" id="authSubmitBtn">Anmelden</button>
         </div>
       </div>
     </form>
