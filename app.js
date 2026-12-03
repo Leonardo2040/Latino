@@ -1255,6 +1255,8 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
     const tbody = $("#vocabTableBody");
     tbody.innerHTML = "";
     $("#vocabEmptyState").classList.toggle("hidden", filtered.length > 0);
+    const isAdmin = currentUser?.role === "admin";
+    const canEditBook = isAdmin || (currentUser && book?.author === currentUser.username && book?.status !== "approved");
 
     filtered.forEach((w) => {
       const p = getProgress(w.id);
@@ -1272,12 +1274,14 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
           <span class="due-sub">${formatDueLabel(p.dueAt)}</span>
         </td>
         <td class="col-actions">
-          <button class="row-btn edit" title="Bearbeiten" aria-label="Bearbeiten">✏️</button>
-          <button class="row-btn delete" title="Löschen" aria-label="Löschen">🗑️</button>
+          ${canEditBook ? `<button class="row-btn edit" title="Bearbeiten" aria-label="Bearbeiten">✏️</button>` : ""}
+          ${isAdmin ? `<button class="row-btn delete" title="Löschen" aria-label="Löschen">🗑️</button>` : (!canEditBook ? `<span class="text-muted-light">–</span>` : "")}
         </td>
       `;
-      tr.querySelector(".edit").addEventListener("click", () => openVocabModal(w));
-      tr.querySelector(".delete").addEventListener("click", () => deleteVocab(w.id));
+      const editBtn = tr.querySelector(".edit");
+      if (editBtn) editBtn.addEventListener("click", () => openVocabModal(w));
+      const delBtn = tr.querySelector(".delete");
+      if (delBtn) delBtn.addEventListener("click", () => deleteVocab(w.id));
       tbody.appendChild(tr);
     });
   }
@@ -1331,6 +1335,10 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
   }
 
   function deleteVocab(id) {
+    if (currentUser?.role !== "admin") {
+      showToast("Nur Admins können Vokabeln löschen.");
+      return;
+    }
     const book = getActiveBook();
     const w = book?.words.find((x) => x.id === id);
     if (!w || !confirm(`Vokabel „${w.latin}“ wirklich löschen?`)) return;
