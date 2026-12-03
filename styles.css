@@ -341,6 +341,30 @@ kbd {
 .glass-link-btn { border: none; background: transparent; color: #ffffff; font-family: inherit; font-size: 0.84rem; font-weight: 500; cursor: pointer; white-space: nowrap; }
 .glass-link-btn:hover { color: #b4a2ff; }
 
+.daily-goal-box {
+  margin-bottom: 1.05rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.daily-goal-meta { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #d4d4d4; margin-bottom: 0.45rem; }
+.daily-goal-track { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.daily-goal-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #6142ff, #ccfff0); border-radius: 99px; transition: width 0.35s ease; }
+
+.member-create-bar {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 1fr auto;
+  gap: 0.65rem;
+  background: var(--card);
+  padding: 1rem;
+  border-radius: var(--radius-bento);
+  margin-bottom: 1.2rem;
+}
+@media (max-width: 780px) {
+  .member-create-bar { grid-template-columns: 1fr; }
+}
+
 /* ==================== White Section & Selector Bento ==================== */
 .white-section { background: var(--bg-white); padding: 3.5rem 0 4.5rem; }
 .page-section { padding: 3rem 0 4.5rem; min-height: calc(100vh - 220px); }

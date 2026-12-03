@@ -106,6 +106,9 @@
 
       <h2 style="font-size: 1.15rem; margin: 2rem 0 0.85rem;">Alle Bücher im System</h2>
       <div id="allBooksContainer"></div>
+
+      <h2 style="font-size: 1.15rem; margin: 2rem 0 0.85rem;">Mitglieder (Member-Panel)</h2>
+      <div id="adminMembersContainer"></div>
     </div>
   </div>
 
@@ -114,7 +117,7 @@
     (() => {
       "use strict";
       const ADMIN_HASH = "f3edf3771947f3532dda294a0210d17ba9960d3d41fd6466415637d6b5c3344b";
-      const KEYS = { books: "latino_books_v2", user: "latino_user_v1" };
+      const KEYS = { books: "latino_books_v2", user: "latino_user_v1", accounts: "latino_accounts_v1" };
 
       async function sha256Hex(str) {
         const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
@@ -192,6 +195,44 @@
             </div>
           `;
           aWrap.appendChild(el);
+        });
+
+        // Members list
+        const mWrap = document.getElementById("adminMembersContainer");
+        let accounts = {};
+        try { accounts = JSON.parse(localStorage.getItem(KEYS.accounts)) || {}; } catch {}
+        const members = Object.values(accounts);
+        mWrap.innerHTML = members.length ? "" : `<p style="color:#8f8f8f;">Noch keine Mitglieder geladen (einmal Hauptseite öffnen).</p>`;
+        members.forEach((u) => {
+          const key = u.username.toLowerCase();
+          const el = document.createElement("div");
+          el.className = "admin-card";
+          el.innerHTML = `
+            <div>
+              <span class="chip ${u.role === "admin" ? "chip-violet" : "chip-neutral"}">${u.role === "admin" ? "Admin" : "Nutzer"}</span>
+              <span class="chip ${u.banned ? "chip-amber" : "chip-mint"}">${u.banned ? "Gesperrt" : "Aktiv"}</span>
+              <h3>${escapeHtml(u.username)}</h3>
+            </div>
+            <div class="admin-card-actions">
+              ${u.protected ? `<span style="color:#8f8f8f;font-size:0.84rem;">Owner (geschützt)</span>` : `
+                <button class="btn btn-ghost-dark btn-sm role-btn">${u.role === "admin" ? "Admin entziehen" : "Zum Admin"}</button>
+                <button class="btn btn-ghost-dark btn-sm ban-btn">${u.banned ? "Entsperren" : "Sperren"}</button>
+              `}
+            </div>
+          `;
+          if (!u.protected) {
+            el.querySelector(".role-btn").addEventListener("click", () => {
+              accounts[key].role = accounts[key].role === "admin" ? "user" : "admin";
+              localStorage.setItem(KEYS.accounts, JSON.stringify(accounts));
+              renderDash();
+            });
+            el.querySelector(".ban-btn").addEventListener("click", () => {
+              accounts[key].banned = !accounts[key].banned;
+              localStorage.setItem(KEYS.accounts, JSON.stringify(accounts));
+              renderDash();
+            });
+          }
+          mWrap.appendChild(el);
         });
       }
 

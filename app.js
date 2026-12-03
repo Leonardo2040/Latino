@@ -27,9 +27,19 @@
 
   const DAY_MS = 24 * 60 * 60 * 1000;
 
+  const BUILTIN_OWNER = {
+    key: "drummer17e",
+    username: "drummer17e",
+    passwordHash: "02fbadafc1768350ff155215167fd872527f06a7ff3d2fab72eb1dadfa2d49c6",
+    role: "admin",
+    protected: true,
+    banned: false,
+    createdAt: Date.parse("2026-12-03")
+  };
+
   let books = [];
   let progressMap = {};
-  let stats = { totalAnswered: 0, totalCorrect: 0, currentStreak: 0, bestStreak: 0 };
+  let stats = { totalAnswered: 0, totalCorrect: 0, currentStreak: 0, bestStreak: 0, todayDate: "", todayCount: 0 };
   let currentUser = null; // { username, role: "user"|"admin" }
   let prefs = {
     activeBookId: "book-ratio-mittelstufe-1",
@@ -39,7 +49,8 @@
     sound: true,
     mode: "flashcard",
     direction: "la-de",
-    showForms: true
+    showForms: true,
+    dailyGoal: 20
   };
 
   let session = null;
@@ -233,8 +244,27 @@
     toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
   }
 
-  // -------------------- Account / Auth --------------------
+  // -------------------- Account / Auth & Member-Panel --------------------
   let authMode = "login"; // "login" | "register"
+
+  function getAccounts() {
+    const acc = safeParse(localStorage.getItem(STORAGE_KEYS.accounts)) || {};
+    if (!acc[BUILTIN_OWNER.key]) {
+      acc[BUILTIN_OWNER.key] = { ...BUILTIN_OWNER };
+      localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(acc));
+    } else {
+      // Ensure built-in owner always keeps admin & current hash
+      acc[BUILTIN_OWNER.key].passwordHash = BUILTIN_OWNER.passwordHash;
+      acc[BUILTIN_OWNER.key].role = "admin";
+      acc[BUILTIN_OWNER.key].protected = true;
+      acc[BUILTIN_OWNER.key].banned = false;
+    }
+    return acc;
+  }
+
+  function saveAccounts(acc) {
+    localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(acc));
+  }
 
   async function sha256Hex(str) {
     const data = new TextEncoder().encode(str);
@@ -245,12 +275,18 @@
   function updateAccountUI() {
     const dot = $("#accountDot");
     const label = $("#accountLabel");
+    const isAdmin = currentUser?.role === "admin";
     dot.classList.remove("online", "admin");
     if (currentUser) {
-      label.textContent = currentUser.role === "admin" ? `${currentUser.username} · Admin` : currentUser.username;
-      dot.classList.add(currentUser.role === "admin" ? "admin" : "online");
+      label.textContent = isAdmin ? `${currentUser.username} · Admin` : currentUser.username;
+      dot.classList.add(isAdmin ? "admin" : "online");
     } else {
       label.textContent = "Anmelden";
+    }
+    const memBtn = $("#navMembersBtn");
+    if (memBtn) {
+      memBtn.classList.toggle("hidden", !isAdmin);
+      if (isAdmin) $("#navMembersCount").textContent = String(Object.keys(getAccounts()).length);
     }
   }
 
@@ -278,7 +314,7 @@
   async function handleAuthSubmit(e) {
     e.preventDefault();
     const username = $("#authUsername").value.trim();
-    const password = $("#authPassword").value;
+    const password = $("#authPassword").value.trim();
     const errEl = $("#authErrorMsg");
     errEl.classList.add("hidden");
 
@@ -288,7 +324,7 @@
       return;
     }
 
-    const accounts = safeParse(localStorage.getItem(STORAGE_KEYS.accounts)) || {};
+    const accounts = getAccounts();
     const key = username.toLowerCase();
     const hash = await sha256Hex(`${key}:${password}`);
 
@@ -298,8 +334,8 @@
         errEl.classList.remove("hidden");
         return;
       }
-      accounts[key] = { username, passwordHash: hash, role: "user", createdAt: Date.now() };
-      localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(accounts));
+      accounts[key] = { username, passwordHash: hash, role: "user", banned: false, createdAt: Date.now() };
+      saveAccounts(accounts);
       currentUser = { username, role: "user" };
     } else {
       const existing = accounts[key];
@@ -308,18 +344,23 @@
         errEl.classList.remove("hidden");
         return;
       }
+      if (existing.banned) {
+        errEl.textContent = "Dieses Konto wurde von einem Admin gesperrt.";
+        errEl.classList.remove("hidden");
+        return;
+      }
       if (existing.passwordHash !== hash) {
         errEl.textContent = "Falsches Passwort.";
         errEl.classList.remove("hidden");
         return;
       }
-      currentUser = { username: existing.username, role: "user" };
+      currentUser = { username: existing.username, role: existing.role || "user" };
     }
 
     saveUser();
     updateAccountUI();
     $("#authModal").close();
-    showToast(`Willkommen, ${currentUser.username}!`);
+    showToast(`Willkommen, ${currentUser.username}${currentUser.role === "admin" ? " (Admin)" : ""}!`);
 
     if (typeof pendingAfterLogin === "function") {
       const cb = pendingAfterLogin;
@@ -327,6 +368,7 @@
       cb();
     } else {
       renderBooksView();
+      renderOverview();
     }
   }
 
@@ -335,8 +377,88 @@
     saveUser();
     updateAccountUI();
     $("#authModal").close();
+    if ($("#view-members")?.classList.contains("active")) switchView("overview");
     renderBooksView();
     showToast("Abgemeldet");
+  }
+
+  function renderMembersView() {
+    if (currentUser?.role !== "admin") {
+      switchView("overview");
+      return;
+    }
+    const accounts = getAccounts();
+    const list = Object.values(accounts).sort((a, b) => (b.role === "admin") - (a.role === "admin"));
+    const admins = list.filter((u) => u.role === "admin").length;
+    const banned = list.filter((u) => u.banned).length;
+    const pendingBooks = books.filter((b) => b.status === "pending").length;
+
+    $("#memTotalCount").textContent = String(list.length);
+    $("#memAdminCount").textContent = String(admins);
+    $("#memBannedCount").textContent = String(banned);
+    $("#memPendingBooks").textContent = String(pendingBooks);
+    $("#navMembersCount").textContent = String(list.length);
+
+    const tbody = $("#membersTableBody");
+    tbody.innerHTML = "";
+    list.forEach((u) => {
+      const key = u.username.toLowerCase();
+      const dateStr = u.createdAt ? new Date(u.createdAt).toLocaleDateString("de-DE") : "–";
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><strong>${escapeHtml(u.username)}</strong>${u.protected ? ` <span class="chip chip-violet">Owner</span>` : ""}</td>
+        <td><span class="chip ${u.role === "admin" ? "chip-violet" : "chip-neutral"}">${u.role === "admin" ? "Admin" : "Nutzer"}</span></td>
+        <td><span class="chip ${u.banned ? "chip-amber" : "chip-mint"}">${u.banned ? "Gesperrt" : "Aktiv"}</span></td>
+        <td>${escapeHtml(dateStr)}</td>
+        <td class="col-actions">
+          ${u.protected ? `<span class="text-muted-light">Geschützt</span>` : `
+            <button class="btn btn-secondary btn-sm role-btn">${u.role === "admin" ? "Admin entziehen" : "Zum Admin"}</button>
+            <button class="btn btn-secondary btn-sm ban-btn">${u.banned ? "Entsperren" : "Sperren"}</button>
+            <button class="row-btn del-btn" title="Entfernen">🗑️</button>
+          `}
+        </td>
+      `;
+      if (!u.protected) {
+        tr.querySelector(".role-btn").addEventListener("click", () => {
+          accounts[key].role = accounts[key].role === "admin" ? "user" : "admin";
+          saveAccounts(accounts);
+          renderMembersView();
+          showToast(`Rolle von ${u.username} geändert`);
+        });
+        tr.querySelector(".ban-btn").addEventListener("click", () => {
+          accounts[key].banned = !accounts[key].banned;
+          saveAccounts(accounts);
+          renderMembersView();
+          showToast(accounts[key].banned ? `${u.username} gesperrt` : `${u.username} entsperrt`);
+        });
+        tr.querySelector(".del-btn").addEventListener("click", () => {
+          if (!confirm(`Mitglied „${u.username}“ wirklich entfernen?`)) return;
+          delete accounts[key];
+          saveAccounts(accounts);
+          renderMembersView();
+          showToast(`${u.username} entfernt`);
+        });
+      }
+      tbody.appendChild(tr);
+    });
+  }
+
+  async function handleAddMember(e) {
+    e.preventDefault();
+    if (currentUser?.role !== "admin") return;
+    const username = $("#newMemberUser").value.trim();
+    const password = $("#newMemberPass").value.trim();
+    const role = $("#newMemberRole").value;
+    if (!username || password.length < 4) return;
+    const accounts = getAccounts();
+    const key = username.toLowerCase();
+    if (accounts[key]) { showToast("Benutzername existiert bereits."); return; }
+    const hash = await sha256Hex(`${key}:${password}`);
+    accounts[key] = { username, passwordHash: hash, role, banned: false, createdAt: Date.now() };
+    saveAccounts(accounts);
+    $("#addMemberForm").reset();
+    renderMembersView();
+    showToast(`Mitglied „${username}“ angelegt!`);
   }
 
   // -------------------- Selected Pool (LW Multi-Select + Individual Words) --------------------
@@ -370,6 +492,7 @@
     if (viewName === "books") renderBooksView();
     if (viewName === "vocab") renderVocabTable();
     if (viewName === "stats") renderStatsView();
+    if (viewName === "members") renderMembersView();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -474,6 +597,19 @@
         </div>
       `;
     }).join("");
+
+    // Daily goal
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const todayDone = stats.todayDate === todayKey ? (stats.todayCount || 0) : 0;
+    const goal = Math.max(5, Number(prefs.dailyGoal || 20));
+    const goalPct = Math.min(100, Math.round((todayDone / goal) * 100));
+    const goalTextEl = $("#dailyGoalText");
+    if (goalTextEl) {
+      goalTextEl.textContent = todayDone >= goal
+        ? `Tagesziel erreicht! (${todayDone} / ${goal} ✓)`
+        : `Tagesziel: ${todayDone} / ${goal} Karten`;
+      $("#dailyGoalFill").style.width = `${goalPct}%`;
+    }
 
     const grid = $("#phaseBentoGrid");
     grid.innerHTML = "";
@@ -1127,6 +1263,12 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
     p.lastSeen = now;
     session.answered++;
     stats.totalAnswered++;
+    const todayKey = new Date().toISOString().slice(0, 10);
+    if (stats.todayDate !== todayKey) {
+      stats.todayDate = todayKey;
+      stats.todayCount = 0;
+    }
+    stats.todayCount += 1;
 
     if (isCorrect) {
       const nextPhase = item.isRetry ? p.phase : Math.min(6, p.phase + 1);
@@ -1349,6 +1491,27 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
     renderVocabTable();
     renderOverview();
     showToast("Vokabel gelöscht");
+  }
+
+  function printStudySheet() {
+    const book = getActiveBook();
+    const lesson = $("#vocabLessonFilter").value;
+    const words = getActiveWords().filter((w) => lesson === "all" || w.lesson === lesson);
+    const win = window.open("", "_blank");
+    if (!win) { showToast("Bitte Pop-ups kurz erlauben für den Lernzettel."); return; }
+    const rows = words.map((w) => `
+      <tr>
+        <td><strong>${escapeHtml(w.latin)}</strong>${w.forms ? `<br><small>${escapeHtml(w.forms)}</small>` : ""}</td>
+        <td>${escapeHtml(w.german.join(", "))}</td>
+        <td>${escapeHtml(w.lesson || "")}</td>
+      </tr>
+    `).join("");
+    win.document.write(`<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><title>Lernzettel – ${escapeHtml(book?.title || "Latino")}</title>
+      <style>body{font-family:system-ui,sans-serif;padding:24px;color:#111}h1{font-size:20px;margin:0 0 4px}p{margin:0 0 16px;color:#666;font-size:13px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #ddd;padding:7px 8px;text-align:left;vertical-align:top}th{background:#f4f4f4}small{color:#555}</style>
+      </head><body><h1>${escapeHtml(book?.title || "Latino")} – Lernzettel</h1><p>${lesson === "all" ? "Alle Lernwortschätze" : escapeHtml(lesson)} · ${words.length} Vokabeln</p>
+      <table><thead><tr><th>Latein &amp; Stammformen</th><th>Deutsch</th><th>LW</th></tr></thead><tbody>${rows}</tbody></table>
+      <script>window.print();<\/script></body></html>`);
+    win.document.close();
   }
 
   // -------------------- Export / Import --------------------
@@ -1591,9 +1754,21 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
     $("#vocabSearch").addEventListener("input", renderVocabTable);
     $("#vocabLessonFilter").addEventListener("change", renderVocabTable);
     $("#vocabPhaseFilter").addEventListener("change", renderVocabTable);
+    $("#printSheetBtn").addEventListener("click", printStudySheet);
     $("#exportBtn").addEventListener("click", exportVocab);
     $("#importInput").addEventListener("change", importVocabFile);
     $("#resetProgressBtn").addEventListener("click", resetAllProgress);
+    $("#addMemberForm").addEventListener("submit", handleAddMember);
+    $("#editDailyGoalBtn").addEventListener("click", () => {
+      const val = prompt("Neues Tagesziel (Anzahl Karten pro Tag):", String(prefs.dailyGoal || 20));
+      const num = parseInt(val || "", 10);
+      if (!isNaN(num) && num >= 5 && num <= 500) {
+        prefs.dailyGoal = num;
+        savePrefs();
+        renderOverview();
+        showToast(`Tagesziel auf ${num} Karten gesetzt`);
+      }
+    });
 
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
