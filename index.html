@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Latino — Latein Karteikarten im 6-Phasen-System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Sticky Frosted Dark Navbar (Revio Style) -->
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a href="#top" class="brand" id="brandHomeLink">
+        <span class="brand-mark" aria-hidden="true">
+          <span class="mark-sq mark-sq-back"></span>
+          <span class="mark-sq mark-sq-front"></span>
+        </span>
+        <span class="brand-name">Latino</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Hauptnavigation">
+        <button class="nav-link active" data-view="overview" aria-current="page">Übersicht</button>
+        <button class="nav-link" data-view="learn">Lernen</button>
+        <button class="nav-link" data-view="vocab">Vokabeln <span class="nav-pill-count" id="navVocabCount">0</span></button>
+        <button class="nav-link" data-view="stats">Statistik</button>
+      </nav>
+
+      <div class="nav-right">
+        <button class="icon-btn-dark" id="soundToggle" title="Soundeffekte umschalten" aria-label="Soundeffekte umschalten" aria-pressed="true">
+          <svg class="icon-sound-on" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8v4h3.5L11 16V4L6.5 8H3Z"/><path d="M14.5 7.2a4.2 4.2 0 0 1 0 5.6"/></svg>
+          <svg class="icon-sound-off hidden" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8v4h3.5L11 16V4L6.5 8H3Z"/><path d="m14 8 4 4m0-4-4 4"/></svg>
+        </button>
+        <button class="btn btn-primary btn-nav" id="navStartBtn">
+          <span>Jetzt lernen</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== VIEW: OVERVIEW (HERO + 6-PHASE BENTO) ==================== -->
+  <div id="view-overview" class="view active">
+    <!-- Pure Black Revio Hero Band -->
+    <section class="hero-band" id="top">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div class="hero-content">
+          <div class="eyebrow-dark">
+            <span class="check-dot" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="8" fill="#6142FF"/><path d="M5 8.2 7 10.2 11.2 6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <span>6-Phasen-System · Latein Klasse 9</span>
+          </div>
+
+          <h1 class="hero-title">
+            Latein-Vokabeln.<br>
+            <span class="text-muted-dark">Nachhaltig im Kopf.</span>
+          </h1>
+
+          <p class="hero-desc">
+            Lerne deine Latein-Vokabeln mit smarten Karteikarten nach dem bewährten 6-Phasen-Prinzip – mit automatischen Wiederholungsintervallen, Stammformen und Tippfehler-Toleranz.
+          </p>
+
+          <div class="hero-actions">
+            <button class="btn btn-primary btn-lg" id="heroStartDueBtn">
+              <span id="heroStartDueLabel">Fällige Karten starten</span>
+              <span aria-hidden="true">→</span>
+            </button>
+            <button class="btn btn-ghost-dark btn-lg" id="heroPracticeAllBtn">Frei üben</button>
+          </div>
+        </div>
+
+        <!-- Frosted Glass Status Card -->
+        <div class="hero-glass-card">
+          <div class="glass-header">
+            <div>
+              <span class="glass-label">Heutiger Lernplan</span>
+              <div class="glass-big-row">
+                <strong class="glass-big-num" id="glassDueCount">0</strong>
+                <span class="glass-big-unit">Karten fällig</span>
+              </div>
+            </div>
+            <span class="mint-pill" id="glassStatusPill">Bereit</span>
+          </div>
+
+          <div class="glass-metrics">
+            <div class="glass-metric">
+              <span class="glass-metric-label">Serie</span>
+              <strong id="glassStreak">0 Tage</strong>
+            </div>
+            <div class="glass-metric">
+              <span class="glass-metric-label">Langzeit (Ph. 6)</span>
+              <strong id="glassMastered">0 / 0</strong>
+            </div>
+            <div class="glass-metric">
+              <span class="glass-metric-label">Trefferquote</span>
+              <strong id="glassAccuracy">–</strong>
+            </div>
+          </div>
+
+          <div class="glass-phase-strip" id="glassPhaseStrip" aria-label="Phasen-Verteilung"></div>
+
+          <div class="glass-footer">
+            <span id="glassNextReviewText">Alle neuen Karten starten in Phase 1.</span>
+            <button class="glass-link-btn" id="glassOpenVocabBtn">Vokabeln →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Crisp White Section: 6-Phasen Bento Grid -->
+    <section class="white-section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow-light">
+            <span class="check-dot" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="8" fill="#6142FF"/><path d="M5 8.2 7 10.2 11.2 6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <span>Deine 6 Lernphasen</span>
+          </div>
+          <h2 class="section-title">
+            Vom Kurzzeit- <span class="text-muted-light">ins Langzeitgedächtnis.</span>
+          </h2>
+          <p class="section-sub">
+            Jede richtige Antwort schiebt eine Karte eine Phase weiter. Klicke auf eine Phase, um gezielt nur diese Karten zu üben.
+          </p>
+        </div>
+
+        <div class="phase-bento-grid" id="phaseBentoGrid"></div>
+
+        <!-- Quick Configuration Card -->
+        <div class="bento-config-bar">
+          <div class="bento-config-left">
+            <div class="segmented-tray" role="radiogroup" aria-label="Abfragemodus">
+              <button class="seg-btn active" data-mode="flashcard" role="radio" aria-checked="true">Karteikarten</button>
+              <button class="seg-btn" data-mode="write" role="radio" aria-checked="false">Schreiben</button>
+              <button class="seg-btn" data-mode="mc" role="radio" aria-checked="false">Multiple Choice</button>
+            </div>
+            <div class="segmented-tray" role="radiogroup" aria-label="Abfragerichtung">
+              <button class="seg-btn active" data-direction="la-de" role="radio" aria-checked="true">LA → DE</button>
+              <button class="seg-btn" data-direction="de-la" role="radio" aria-checked="false">DE → LA</button>
+              <button class="seg-btn" data-direction="mixed" role="radio" aria-checked="false">Gemischt</button>
+            </div>
+          </div>
+
+          <div class="bento-config-right">
+            <select id="overviewLessonFilter" class="clean-select" aria-label="Lektion wählen">
+              <option value="all">Alle Lektionen</option>
+            </select>
+            <label class="toggle-chip">
+              <input type="checkbox" id="showFormsToggle" checked>
+              <span>Stammformen zeigen</span>
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== VIEW: LEARN (ACTIVE CARD STAGE) ==================== -->
+  <div id="view-learn" class="view hidden">
+    <section class="learn-section">
+      <div class="container learn-container">
+        <!-- Pre-session / Empty Due State -->
+        <div id="learnEmptyState" class="bento-card empty-learn-card hidden">
+          <span class="mint-pill">Alles erledigt ✓</span>
+          <h2>Heute sind keine Karten mehr fällig.</h2>
+          <p id="nextDueDetail" class="text-muted-light">Deine nächsten Wiederholungen stehen bald an. Du kannst trotzdem frei üben (z. B. vor einer Klassenarbeit).</p>
+          <div class="empty-learn-actions">
+            <button class="btn btn-primary" id="emptyPracticeAllBtn">Trotzdem frei üben →</button>
+            <button class="btn btn-secondary" id="emptyBackBtn">Zur Übersicht</button>
+          </div>
+        </div>
+
+        <!-- Active Quiz Stage -->
+        <div id="quizStage" class="quiz-stage hidden">
+          <div class="quiz-topbar">
+            <button class="btn btn-secondary btn-sm" id="quitSessionBtn">← Übersicht</button>
+
+            <div class="quiz-progress-wrap">
+              <div class="quiz-progress-meta">
+                <span id="sessionModeLabel">Phase-6 Abfrage</span>
+                <span id="progressText">1 / 12</span>
+              </div>
+              <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBar">
+                <div class="progress-fill" id="progressFill"></div>
+              </div>
+            </div>
+
+            <span class="phase-badge" id="currentPhaseBadge">Phase 1</span>
+          </div>
+
+          <!-- 3D Flashcard (Default Phase-6 Mode) -->
+          <div id="flashcardWrap" class="flashcard-wrap">
+            <div class="flashcard-scene" id="flashcardScene" tabindex="0" role="button" aria-label="Karteikarte umdrehen">
+              <div class="flashcard-inner" id="flashcardInner">
+                <!-- Front -->
+                <div class="flashcard-face flashcard-front">
+                  <div class="card-top-tags">
+                    <span class="chip chip-neutral" id="fcLesson">Lektion</span>
+                    <span class="chip chip-lavender" id="fcWordClass">Substantiv</span>
+                    <span class="chip chip-violet" id="fcDirection">LA → DE</span>
+                  </div>
+
+                  <div class="card-center">
+                    <div class="card-word" id="fcFrontWord">amīcus</div>
+                    <div class="card-forms" id="fcFrontForms">amīcī, m.</div>
+                    <div class="card-hint-inline hidden" id="fcFrontHint"></div>
+                  </div>
+
+                  <div class="card-bottom-row">
+                    <button type="button" class="text-btn" id="fcHintBtn">💡 Tipp anzeigen <kbd>H</kbd></button>
+                    <span class="card-tip-muted">Klicken oder <kbd>Leertaste</kbd> zum Umdrehen</span>
+                  </div>
+                </div>
+
+                <!-- Back -->
+                <div class="flashcard-face flashcard-back">
+                  <div class="card-top-tags">
+                    <span class="chip chip-mint">Lösung</span>
+                    <span class="chip chip-lavender" id="fcBackWordClass">Substantiv</span>
+                    <span class="chip chip-neutral" id="fcBackInterval">Nächste Phase: +1 Tag</span>
+                  </div>
+
+                  <div class="card-center">
+                    <div class="card-word" id="fcBackWord">Freund</div>
+                    <div class="card-forms" id="fcBackForms">amīcus · amīcī, m.</div>
+                    <div class="card-mnemonic hidden" id="fcBackHint"></div>
+                  </div>
+
+                  <div class="card-bottom-row center">
+                    <span class="card-tip-muted">Wusstest du die Bedeutung sicher?</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Phase-6 Action Buttons (Known / Not Known) -->
+            <div class="fc-decision-bar hidden" id="fcDecisionBar">
+              <button class="decision-btn decision-wrong" id="fcWrongBtn">
+                <span class="dec-icon">✕</span>
+                <div class="dec-text">
+                  <strong>Nicht gewusst</strong>
+                  <small>Zurück in Phase 1 · kommt nochmal</small>
+                </div>
+                <kbd>1</kbd>
+              </button>
+              <button class="decision-btn decision-correct" id="fcCorrectBtn">
+                <span class="dec-icon">✓</span>
+                <div class="dec-text">
+                  <strong>Gewusst</strong>
+                  <small id="fcNextPhaseHint">Weiter in Phase 2</small>
+                </div>
+                <kbd>2</kbd>
+              </button>
+            </div>
+
+            <div class="fc-flip-cta" id="fcFlipCta">
+              <button class="btn btn-primary btn-lg" id="fcFlipBtn">Lösung zeigen <kbd class="kbd-on-dark">Space</kbd></button>
+            </div>
+          </div>
+
+          <!-- Standard Card (Write & Multiple Choice) -->
+          <div id="standardCard" class="standard-card hidden">
+            <div class="card-top-tags">
+              <span class="chip chip-neutral" id="cardLesson">Lektion</span>
+              <span class="chip chip-lavender" id="cardWordClass">Substantiv</span>
+              <span class="chip chip-violet" id="cardDirection">LA → DE</span>
+            </div>
+
+            <div class="card-center">
+              <div class="card-word" id="promptWord">amīcus</div>
+              <div class="card-forms" id="promptForms">amīcī, m.</div>
+            </div>
+
+            <div class="hint-banner hidden" id="hintArea">
+              <strong>Tipp:</strong> <span id="hintText"></span>
+            </div>
+
+            <!-- Write Form -->
+            <form id="writeForm" class="write-form" autocomplete="off">
+              <div class="write-input-row">
+                <input type="text" id="answerInput" placeholder="Übersetzung eintippen …" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Übersetzung eintippen">
+                <button type="submit" class="btn btn-primary" id="checkAnswerBtn">Prüfen →</button>
+              </div>
+              <div class="write-sub-actions">
+                <button type="button" class="text-btn" id="hintBtn">💡 Tipp <kbd>H</kbd></button>
+                <button type="button" class="text-btn" id="dontKnowBtn">Weiß ich nicht</button>
+              </div>
+            </form>
+
+            <!-- Multiple Choice -->
+            <div id="mcContainer" class="mc-grid hidden" role="group" aria-label="Antwortmöglichkeiten"></div>
+
+            <!-- Feedback -->
+            <div id="feedbackBanner" class="feedback-banner hidden" aria-live="polite">
+              <div class="feedback-copy">
+                <strong id="feedbackTitle">Richtig!</strong>
+                <p id="feedbackDetail"></p>
+              </div>
+              <div class="feedback-btns">
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="overrideCorrectBtn">Trotzdem richtig</button>
+                <button type="button" class="btn btn-primary" id="nextCardBtn">Weiter <kbd class="kbd-on-dark">↵</kbd></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Session Summary -->
+        <div id="summaryPanel" class="summary-card hidden">
+          <span class="mint-pill">Runde abgeschlossen ✓</span>
+          <h2 id="summaryTitle">Optime! Starke Lernrunde.</h2>
+          <p class="text-muted-light" id="summarySubtitle">Alle deine Phasen und nächsten Wiederholungstermine wurden gespeichert.</p>
+
+          <div class="summary-bento">
+            <div class="sum-tile">
+              <span class="sum-label">Gewusst</span>
+              <strong id="sumCorrect">0</strong>
+            </div>
+            <div class="sum-tile">
+              <span class="sum-label">Wiederholt</span>
+              <strong id="sumWrong">0</strong>
+            </div>
+            <div class="sum-tile">
+              <span class="sum-label">Trefferquote</span>
+              <strong id="sumPercent">0%</strong>
+            </div>
+            <div class="sum-tile">
+              <span class="sum-label">Beste Serie</span>
+              <strong id="sumBestStreak">0</strong>
+            </div>
+          </div>
+
+          <div id="missedWordsSection" class="missed-box hidden">
+            <h3>Diese Vokabeln landen in Phase 1 (nochmal im Blick behalten)</h3>
+            <ul id="missedWordsList" class="missed-list"></ul>
+          </div>
+
+          <div class="summary-actions">
+            <button class="btn btn-primary hidden" id="retryMissedBtn">Fehler direkt nochmal üben →</button>
+            <button class="btn btn-secondary" id="newRoundBtn">Weitere Runde</button>
+            <button class="btn btn-ghost-light" id="backToOverviewBtn">Zur Übersicht</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== VIEW: VOCABULARY MANAGER ==================== -->
+  <div id="view-vocab" class="view hidden">
+    <section class="white-section page-section">
+      <div class="container">
+        <div class="page-head-row">
+          <div>
+            <div class="eyebrow-light">
+              <span class="check-dot" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="8" fill="#6142FF"/><path d="M5 8.2 7 10.2 11.2 6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span>Vokabel-Sammlung</span>
+            </div>
+            <h2 class="section-title">Alle Vokabeln <span class="text-muted-light">auf einen Blick.</span></h2>
+          </div>
+
+          <div class="page-actions">
+            <button class="btn btn-secondary btn-sm" id="exportBtn">Export JSON</button>
+            <label class="btn btn-secondary btn-sm file-btn">
+              Import JSON/CSV
+              <input type="file" id="importInput" accept=".json,.csv" hidden>
+            </label>
+            <button class="btn btn-primary" id="addVocabBtn">+ Neue Vokabel</button>
+          </div>
+        </div>
+
+        <div class="toolbar-row">
+          <input type="search" id="vocabSearch" class="clean-input" placeholder="Suchen nach Latein, Deutsch, Stammform oder Lektion …" aria-label="Vokabeln durchsuchen">
+          <select id="vocabLessonFilter" class="clean-select" aria-label="Nach Lektion filtern">
+            <option value="all">Alle Lektionen</option>
+          </select>
+          <select id="vocabPhaseFilter" class="clean-select" aria-label="Nach Phase filtern">
+            <option value="all">Alle Phasen</option>
+            <option value="1">Phase 1 (Sofort)</option>
+            <option value="2">Phase 2 (1 Tag)</option>
+            <option value="3">Phase 3 (3 Tage)</option>
+            <option value="4">Phase 4 (7 Tage)</option>
+            <option value="5">Phase 5 (14 Tage)</option>
+            <option value="6">Phase 6 (Langzeit)</option>
+          </select>
+        </div>
+
+        <div class="table-wrap">
+          <table class="vocab-table">
+            <thead>
+              <tr>
+                <th>Latein &amp; Stammformen</th>
+                <th>Deutsch</th>
+                <th>Wortart</th>
+                <th>Lektion</th>
+                <th>Phase &amp; Fälligkeit</th>
+                <th class="col-actions">Aktionen</th>
+              </tr>
+            </thead>
+            <tbody id="vocabTableBody"></tbody>
+          </table>
+          <div id="vocabEmptyState" class="table-empty hidden">
+            Keine Vokabeln für diesen Filter gefunden.
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ==================== VIEW: STATS ==================== -->
+  <div id="view-stats" class="view hidden">
+    <section class="white-section page-section">
+      <div class="container">
+        <div class="page-head-row">
+          <div>
+            <div class="eyebrow-light">
+              <span class="check-dot" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="8" fill="#6142FF"/><path d="M5 8.2 7 10.2 11.2 6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span>Lernanalyse</span>
+            </div>
+            <h2 class="section-title">Dein Fortschritt <span class="text-muted-light">in Zahlen.</span></h2>
+          </div>
+          <button class="btn btn-secondary btn-sm danger-btn" id="resetProgressBtn">Fortschritt zurücksetzen</button>
+        </div>
+
+        <div class="stats-kpi-grid">
+          <div class="bento-kpi">
+            <span class="kpi-label">Abgefragte Karten</span>
+            <strong class="kpi-val" id="statTotalAnswered">0</strong>
+          </div>
+          <div class="bento-kpi">
+            <span class="kpi-label">Trefferquote</span>
+            <strong class="kpi-val" id="statAccuracy">–</strong>
+          </div>
+          <div class="bento-kpi">
+            <span class="kpi-label">Längste Serie</span>
+            <strong class="kpi-val" id="statBestStreak">0</strong>
+          </div>
+          <div class="bento-kpi">
+            <span class="kpi-label">Langzeit (Phase 6)</span>
+            <strong class="kpi-val" id="statMastered">0</strong>
+          </div>
+        </div>
+
+        <div class="stats-two-col">
+          <div class="bento-panel">
+            <h3>6-Phasen-Verteilung</h3>
+            <div class="phase-bars" id="phaseBars"></div>
+          </div>
+          <div class="bento-panel">
+            <h3>Häufigste Fehler (Problemwörter)</h3>
+            <ul class="problem-list" id="problemWordsList"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Pure Black Revio Footer Band -->
+  <footer class="footer-band">
+    <div class="footer-grid-pattern" aria-hidden="true"></div>
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <span class="mark-sq mark-sq-back"></span>
+            <span class="mark-sq mark-sq-front"></span>
+          </span>
+          <span class="brand-name">Latino</span>
+        </div>
+        <p class="footer-note">Dein persönlicher Latein-Karteikartentrainer im 6-Phasen-System. Alle Lernstände bleiben lokal in deinem Browser gespeichert.</p>
+      </div>
+      <div class="footer-right">
+        <span class="footer-tag">Bereit für GitHub Pages</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Add / Edit Vocabulary Modal -->
+  <dialog id="vocabModal" class="modal" closedby="any">
+    <form id="vocabForm" class="modal-form" method="dialog">
+      <div class="modal-header">
+        <h3 id="modalTitle">Neue Vokabel hinzufügen</h3>
+        <button type="button" class="icon-close-btn" id="closeModalBtn" aria-label="Schließen">✕</button>
+      </div>
+
+      <input type="hidden" id="editVocabId">
+
+      <div class="form-grid">
+        <label class="field">
+          <span>Latein (Grundform) *</span>
+          <input type="text" id="inputLatin" class="clean-input" required placeholder="z. B. amīcus oder vincere">
+        </label>
+        <label class="field">
+          <span>Stammformen / Genitiv &amp; Genus</span>
+          <input type="text" id="inputForms" class="clean-input" placeholder="z. B. amīcī, m. oder vincō, vīcī, victum">
+        </label>
+        <label class="field full">
+          <span>Deutsche Bedeutung(en) * <small>(mit Komma trennen)</small></span>
+          <input type="text" id="inputGerman" class="clean-input" required placeholder="z. B. Freund, Gefährte">
+        </label>
+        <label class="field">
+          <span>Wortart</span>
+          <select id="inputWordClass" class="clean-select">
+            <option value="Substantiv">Substantiv</option>
+            <option value="Verb">Verb</option>
+            <option value="Adjektiv">Adjektiv</option>
+            <option value="Adverb">Adverb</option>
+            <option value="Präposition">Präposition</option>
+            <option value="Konjunktion">Konjunktion</option>
+            <option value="Pronomen">Pronomen</option>
+            <option value="Wendung">Wendung</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Lektion</span>
+          <input type="text" id="inputLesson" class="clean-input" placeholder="z. B. Lektion 14" value="Eigene Vokabeln">
+        </label>
+        <label class="field full">
+          <span>Eselsbrücke / Merkhilfe (optional)</span>
+          <input type="text" id="inputHint" class="clean-input" placeholder="z. B. vgl. engl. victory">
+        </label>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cancelModalBtn">Abbrechen</button>
+        <button type="submit" class="btn btn-primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="vocab.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
