@@ -873,7 +873,17 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
   }
 
   // -------------------- Session Engine (Phase-6) --------------------
+  function requireLoginForLearning(action) {
+    if (!currentUser) {
+      showToast("Bitte melde dich zuerst an, um zu lernen.");
+      openAuthModal(action);
+      return false;
+    }
+    return true;
+  }
+
   function startDueSession() {
+    if (!requireLoginForLearning(() => startDueSession())) return;
     const pool = getSelectedPool();
     const now = Date.now();
     const due = pool.filter((w) => isCardDue(w.id, now));
@@ -894,6 +904,7 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
   }
 
   function startFreeSession() {
+    if (!requireLoginForLearning(() => startFreeSession())) return;
     const pool = getSelectedPool();
     if (!pool.length) { showToast("Bitte wähle mindestens einen Lernwortschatz oder ein Wort aus."); return; }
     switchView("learn");
@@ -901,6 +912,7 @@ Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array
   }
 
   function startSession({ words, label }) {
+    if (!requireLoginForLearning(() => startSession({ words, label }))) return;
     switchView("learn");
     $("#learnEmptyState").classList.add("hidden");
     $("#summaryPanel").classList.add("hidden");
