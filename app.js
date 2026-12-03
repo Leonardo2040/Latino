@@ -657,11 +657,11 @@
       }
 
       const prompt = `Extrahiere alle Latein-Vokabeln aus diesen Buchseiten.
-Ordne jede Vokabel exakt dem sichtbaren Lernwortschatz zu (z. B. "LW 1", "LW 2", "Lektion 12" etc.).
+Ordne jede Vokabel exakt dem sichtbaren Kapitel/Autor und Lernwortschatz zu (z. B. "Nepos · LW 1", "Caesar · LW 2", "Lektion 12" etc.).
 Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array von Objekten:
 [
   {
-    "lesson": "LW 1",
+    "lesson": "Nepos · LW 1",
     "latin": "Grundform mit Längenzeichen falls sichtbar",
     "forms": "Stammformen oder Genitiv & Genus",
     "german": ["Bedeutung 1", "Bedeutung 2"],
