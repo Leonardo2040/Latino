@@ -23,12 +23,17 @@
 
       <nav class="nav-links" aria-label="Hauptnavigation">
         <button class="nav-link active" data-view="overview" aria-current="page">Übersicht</button>
+        <button class="nav-link" data-view="books">Bücher <span class="nav-pill-count" id="navBooksCount">1</span></button>
         <button class="nav-link" data-view="learn">Lernen</button>
         <button class="nav-link" data-view="vocab">Vokabeln <span class="nav-pill-count" id="navVocabCount">0</span></button>
         <button class="nav-link" data-view="stats">Statistik</button>
       </nav>
 
       <div class="nav-right">
+        <button class="account-btn" id="accountBtn" title="Anmelden / Konto">
+          <span class="account-dot" id="accountDot"></span>
+          <span id="accountLabel">Anmelden</span>
+        </button>
         <button class="icon-btn-dark" id="soundToggle" title="Soundeffekte umschalten" aria-label="Soundeffekte umschalten" aria-pressed="true">
           <svg class="icon-sound-on" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8v4h3.5L11 16V4L6.5 8H3Z"/><path d="M14.5 7.2a4.2 4.2 0 0 1 0 5.6"/></svg>
           <svg class="icon-sound-off hidden" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8v4h3.5L11 16V4L6.5 8H3Z"/><path d="m14 8 4 4m0-4-4 4"/></svg>
@@ -41,7 +46,7 @@
     </div>
   </header>
 
-  <!-- ==================== VIEW: OVERVIEW (HERO + 6-PHASE BENTO) ==================== -->
+  <!-- ==================== VIEW: OVERVIEW ==================== -->
   <div id="view-overview" class="view active">
     <!-- Pure Black Revio Hero Band -->
     <section class="hero-band" id="top">
@@ -52,7 +57,7 @@
             <span class="check-dot" aria-hidden="true">
               <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="8" fill="#6142FF"/><path d="M5 8.2 7 10.2 11.2 6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </span>
-            <span>6-Phasen-System · Latein Klasse 9</span>
+            <span id="heroActiveBookLabel">Sammlung ratio Lesebuch Latein Mittelstufe 1</span>
           </div>
 
           <h1 class="hero-title">
@@ -61,7 +66,7 @@
           </h1>
 
           <p class="hero-desc">
-            Lerne deine Latein-Vokabeln mit smarten Karteikarten nach dem bewährten 6-Phasen-Prinzip – mit automatischen Wiederholungsintervallen, Stammformen und Tippfehler-Toleranz.
+            Wähle dein Buch und gezielt deine Lernwortschätze oder einzelnen Wörter – und lerne sie mit smarten Karteikarten im 6-Phasen-System.
           </p>
 
           <div class="hero-actions">
@@ -69,7 +74,8 @@
               <span id="heroStartDueLabel">Fällige Karten starten</span>
               <span aria-hidden="true">→</span>
             </button>
-            <button class="btn btn-ghost-dark btn-lg" id="heroPracticeAllBtn">Frei üben</button>
+            <button class="btn btn-ghost-dark btn-lg" id="heroPracticeAllBtn">Auswahl frei üben</button>
+            <button class="btn btn-ghost-dark btn-lg" id="heroSwitchBookBtn">📚 Bücher</button>
           </div>
         </div>
 
@@ -77,7 +83,7 @@
         <div class="hero-glass-card">
           <div class="glass-header">
             <div>
-              <span class="glass-label">Heutiger Lernplan</span>
+              <span class="glass-label">Aktuelle Auswahl · Heute fällig</span>
               <div class="glass-big-row">
                 <strong class="glass-big-num" id="glassDueCount">0</strong>
                 <span class="glass-big-unit">Karten fällig</span>
@@ -88,8 +94,8 @@
 
           <div class="glass-metrics">
             <div class="glass-metric">
-              <span class="glass-metric-label">Serie</span>
-              <strong id="glassStreak">0 Tage</strong>
+              <span class="glass-metric-label">Ausgewählt</span>
+              <strong id="glassSelectedCount">0 Wörter</strong>
             </div>
             <div class="glass-metric">
               <span class="glass-metric-label">Langzeit (Ph. 6)</span>
@@ -111,9 +117,64 @@
       </div>
     </section>
 
-    <!-- Crisp White Section: 6-Phasen Bento Grid -->
+    <!-- Crisp White Section: Lernauswahl + 6-Phasen Bento Grid -->
     <section class="white-section">
       <div class="container">
+        <!-- Lernwortschatz & Einzelwort-Auswahl Card -->
+        <div class="selector-bento">
+          <div class="selector-top">
+            <div>
+              <div class="eyebrow-light compact">
+                <span class="check-dot" aria-hidden="true">
+                  <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="8" fill="#6142FF"/><path d="M5 8.2 7 10.2 11.2 6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <span>Was willst du üben?</span>
+              </div>
+              <h3 class="selector-title" id="selectorBookTitle">Sammlung ratio Lesebuch Latein Mittelstufe 1</h3>
+            </div>
+            <div class="selector-top-actions">
+              <button class="btn btn-secondary btn-sm" id="openWordPickerBtn">✓ Einzelne Wörter wählen</button>
+              <button class="btn btn-secondary btn-sm" id="selectorChangeBookBtn">Buch wechseln</button>
+            </div>
+          </div>
+
+          <!-- Multi-Select LW Chips -->
+          <div class="lw-chip-bar" id="lwChipBar" role="group" aria-label="Lernwortschätze auswählen"></div>
+
+          <!-- Mode, Direction & Review Toggle -->
+          <div class="selector-bottom">
+            <div class="bento-config-left">
+              <div class="segmented-tray" role="radiogroup" aria-label="Abfragemodus">
+                <button class="seg-btn active" data-mode="flashcard" role="radio" aria-checked="true">Karteikarten</button>
+                <button class="seg-btn" data-mode="write" role="radio" aria-checked="false">Schreiben</button>
+                <button class="seg-btn" data-mode="mc" role="radio" aria-checked="false">Multiple Choice</button>
+              </div>
+              <div class="segmented-tray" role="radiogroup" aria-label="Abfragerichtung">
+                <button class="seg-btn active" data-direction="la-de" role="radio" aria-checked="true">LA → DE</button>
+                <button class="seg-btn" data-direction="de-la" role="radio" aria-checked="false">DE → LA</button>
+                <button class="seg-btn" data-direction="mixed" role="radio" aria-checked="false">Gemischt</button>
+              </div>
+            </div>
+
+            <div class="bento-config-right">
+              <label class="toggle-chip">
+                <input type="checkbox" id="includeReviewToggle">
+                <span>Wiederholung (↻) einbeziehen</span>
+              </label>
+              <label class="toggle-chip">
+                <input type="checkbox" id="showFormsToggle" checked>
+                <span>Stammformen zeigen</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="custom-selection-banner hidden" id="customSelectionBanner">
+            <span id="customSelectionText">Einzelauswahl aktiv</span>
+            <button type="button" class="text-btn" id="clearCustomSelectionBtn">Auswahl zurücksetzen</button>
+          </div>
+        </div>
+
+        <!-- 6-Phasen Bento Grid -->
         <div class="section-head">
           <div class="eyebrow-light">
             <span class="check-dot" aria-hidden="true">
@@ -125,37 +186,50 @@
             Vom Kurzzeit- <span class="text-muted-light">ins Langzeitgedächtnis.</span>
           </h2>
           <p class="section-sub">
-            Jede richtige Antwort schiebt eine Karte eine Phase weiter. Klicke auf eine Phase, um gezielt nur diese Karten zu üben.
+            Jede richtige Antwort schiebt eine Karte eine Phase weiter. Klicke auf eine Phase, um gezielt diese Karten aus deiner aktuellen Auswahl zu üben.
           </p>
         </div>
 
         <div class="phase-bento-grid" id="phaseBentoGrid"></div>
+      </div>
+    </section>
+  </div>
 
-        <!-- Quick Configuration Card -->
-        <div class="bento-config-bar">
-          <div class="bento-config-left">
-            <div class="segmented-tray" role="radiogroup" aria-label="Abfragemodus">
-              <button class="seg-btn active" data-mode="flashcard" role="radio" aria-checked="true">Karteikarten</button>
-              <button class="seg-btn" data-mode="write" role="radio" aria-checked="false">Schreiben</button>
-              <button class="seg-btn" data-mode="mc" role="radio" aria-checked="false">Multiple Choice</button>
+  <!-- ==================== VIEW: BOOKS & AI SCANNER & ADMIN ==================== -->
+  <div id="view-books" class="view hidden">
+    <section class="white-section page-section">
+      <div class="container">
+        <div class="page-head-row">
+          <div>
+            <div class="eyebrow-light">
+              <span class="check-dot" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="8" fill="#6142FF"/><path d="M5 8.2 7 10.2 11.2 6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span>Bücher &amp; KI-Foto-Scanner</span>
             </div>
-            <div class="segmented-tray" role="radiogroup" aria-label="Abfragerichtung">
-              <button class="seg-btn active" data-direction="la-de" role="radio" aria-checked="true">LA → DE</button>
-              <button class="seg-btn" data-direction="de-la" role="radio" aria-checked="false">DE → LA</button>
-              <button class="seg-btn" data-direction="mixed" role="radio" aria-checked="false">Gemischt</button>
-            </div>
+            <h2 class="section-title">Deine Lateinbücher <span class="text-muted-light">verwalten.</span></h2>
+            <p class="section-sub">Wähle ein vorhandenes Buch aus oder füge dein eigenes Buch per Foto-Upload hinzu – die KI erkennt alle Vokabeln und ordnet sie automatisch nach Lernwortschatz ein.</p>
           </div>
 
-          <div class="bento-config-right">
-            <select id="overviewLessonFilter" class="clean-select" aria-label="Lektion wählen">
-              <option value="all">Alle Lektionen</option>
-            </select>
-            <label class="toggle-chip">
-              <input type="checkbox" id="showFormsToggle" checked>
-              <span>Stammformen zeigen</span>
-            </label>
+          <div class="page-actions">
+            <button class="btn btn-primary" id="openAddBookBtn">+ Neues Buch / Foto scannen</button>
           </div>
         </div>
+
+        <!-- Admin Approval Queue (visible only for Admin e.g. Leonardo2040) -->
+        <div id="adminReviewSection" class="admin-panel hidden">
+          <div class="admin-head">
+            <div>
+              <span class="chip chip-violet">Admin-Prüfung</span>
+              <h3>Eingereichte öffentliche Bücher prüfen</h3>
+            </div>
+            <span class="text-muted-light" id="adminPendingCount">0 ausstehend</span>
+          </div>
+          <div id="adminPendingList" class="books-grid"></div>
+        </div>
+
+        <!-- Books Grid -->
+        <div class="books-grid" id="booksGrid"></div>
       </div>
     </section>
   </div>
@@ -164,18 +238,16 @@
   <div id="view-learn" class="view hidden">
     <section class="learn-section">
       <div class="container learn-container">
-        <!-- Pre-session / Empty Due State -->
         <div id="learnEmptyState" class="bento-card empty-learn-card hidden">
           <span class="mint-pill">Alles erledigt ✓</span>
-          <h2>Heute sind keine Karten mehr fällig.</h2>
-          <p id="nextDueDetail" class="text-muted-light">Deine nächsten Wiederholungen stehen bald an. Du kannst trotzdem frei üben (z. B. vor einer Klassenarbeit).</p>
+          <h2>In deiner Auswahl sind heute keine Karten mehr fällig.</h2>
+          <p id="nextDueDetail" class="text-muted-light">Deine nächsten Wiederholungen stehen bald an. Du kannst trotzdem frei üben.</p>
           <div class="empty-learn-actions">
-            <button class="btn btn-primary" id="emptyPracticeAllBtn">Trotzdem frei üben →</button>
+            <button class="btn btn-primary" id="emptyPracticeAllBtn">Auswahl trotzdem frei üben →</button>
             <button class="btn btn-secondary" id="emptyBackBtn">Zur Übersicht</button>
           </div>
         </div>
 
-        <!-- Active Quiz Stage -->
         <div id="quizStage" class="quiz-stage hidden">
           <div class="quiz-topbar">
             <button class="btn btn-secondary btn-sm" id="quitSessionBtn">← Übersicht</button>
@@ -193,21 +265,20 @@
             <span class="phase-badge" id="currentPhaseBadge">Phase 1</span>
           </div>
 
-          <!-- 3D Flashcard (Default Phase-6 Mode) -->
+          <!-- 3D Flashcard -->
           <div id="flashcardWrap" class="flashcard-wrap">
             <div class="flashcard-scene" id="flashcardScene" tabindex="0" role="button" aria-label="Karteikarte umdrehen">
               <div class="flashcard-inner" id="flashcardInner">
-                <!-- Front -->
                 <div class="flashcard-face flashcard-front">
                   <div class="card-top-tags">
-                    <span class="chip chip-neutral" id="fcLesson">Lektion</span>
+                    <span class="chip chip-neutral" id="fcLesson">LW 1</span>
                     <span class="chip chip-lavender" id="fcWordClass">Substantiv</span>
                     <span class="chip chip-violet" id="fcDirection">LA → DE</span>
                   </div>
 
                   <div class="card-center">
-                    <div class="card-word" id="fcFrontWord">amīcus</div>
-                    <div class="card-forms" id="fcFrontForms">amīcī, m.</div>
+                    <div class="card-word" id="fcFrontWord">passus</div>
+                    <div class="card-forms" id="fcFrontForms">ūs, m.</div>
                     <div class="card-hint-inline hidden" id="fcFrontHint"></div>
                   </div>
 
@@ -217,7 +288,6 @@
                   </div>
                 </div>
 
-                <!-- Back -->
                 <div class="flashcard-face flashcard-back">
                   <div class="card-top-tags">
                     <span class="chip chip-mint">Lösung</span>
@@ -226,8 +296,8 @@
                   </div>
 
                   <div class="card-center">
-                    <div class="card-word" id="fcBackWord">Freund</div>
-                    <div class="card-forms" id="fcBackForms">amīcus · amīcī, m.</div>
+                    <div class="card-word" id="fcBackWord">Doppelschritt</div>
+                    <div class="card-forms" id="fcBackForms">passus · ūs, m.</div>
                     <div class="card-mnemonic hidden" id="fcBackHint"></div>
                   </div>
 
@@ -238,7 +308,6 @@
               </div>
             </div>
 
-            <!-- Phase-6 Action Buttons (Known / Not Known) -->
             <div class="fc-decision-bar hidden" id="fcDecisionBar">
               <button class="decision-btn decision-wrong" id="fcWrongBtn">
                 <span class="dec-icon">✕</span>
@@ -266,21 +335,20 @@
           <!-- Standard Card (Write & Multiple Choice) -->
           <div id="standardCard" class="standard-card hidden">
             <div class="card-top-tags">
-              <span class="chip chip-neutral" id="cardLesson">Lektion</span>
+              <span class="chip chip-neutral" id="cardLesson">LW 1</span>
               <span class="chip chip-lavender" id="cardWordClass">Substantiv</span>
               <span class="chip chip-violet" id="cardDirection">LA → DE</span>
             </div>
 
             <div class="card-center">
-              <div class="card-word" id="promptWord">amīcus</div>
-              <div class="card-forms" id="promptForms">amīcī, m.</div>
+              <div class="card-word" id="promptWord">passus</div>
+              <div class="card-forms" id="promptForms">ūs, m.</div>
             </div>
 
             <div class="hint-banner hidden" id="hintArea">
               <strong>Tipp:</strong> <span id="hintText"></span>
             </div>
 
-            <!-- Write Form -->
             <form id="writeForm" class="write-form" autocomplete="off">
               <div class="write-input-row">
                 <input type="text" id="answerInput" placeholder="Übersetzung eintippen …" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Übersetzung eintippen">
@@ -292,10 +360,8 @@
               </div>
             </form>
 
-            <!-- Multiple Choice -->
             <div id="mcContainer" class="mc-grid hidden" role="group" aria-label="Antwortmöglichkeiten"></div>
 
-            <!-- Feedback -->
             <div id="feedbackBanner" class="feedback-banner hidden" aria-live="polite">
               <div class="feedback-copy">
                 <strong id="feedbackTitle">Richtig!</strong>
@@ -316,22 +382,10 @@
           <p class="text-muted-light" id="summarySubtitle">Alle deine Phasen und nächsten Wiederholungstermine wurden gespeichert.</p>
 
           <div class="summary-bento">
-            <div class="sum-tile">
-              <span class="sum-label">Gewusst</span>
-              <strong id="sumCorrect">0</strong>
-            </div>
-            <div class="sum-tile">
-              <span class="sum-label">Wiederholt</span>
-              <strong id="sumWrong">0</strong>
-            </div>
-            <div class="sum-tile">
-              <span class="sum-label">Trefferquote</span>
-              <strong id="sumPercent">0%</strong>
-            </div>
-            <div class="sum-tile">
-              <span class="sum-label">Beste Serie</span>
-              <strong id="sumBestStreak">0</strong>
-            </div>
+            <div class="sum-tile"><span class="sum-label">Gewusst</span><strong id="sumCorrect">0</strong></div>
+            <div class="sum-tile"><span class="sum-label">Wiederholt</span><strong id="sumWrong">0</strong></div>
+            <div class="sum-tile"><span class="sum-label">Trefferquote</span><strong id="sumPercent">0%</strong></div>
+            <div class="sum-tile"><span class="sum-label">Beste Serie</span><strong id="sumBestStreak">0</strong></div>
           </div>
 
           <div id="missedWordsSection" class="missed-box hidden">
@@ -359,7 +413,7 @@
               <span class="check-dot" aria-hidden="true">
                 <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="8" fill="#6142FF"/><path d="M5 8.2 7 10.2 11.2 6" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </span>
-              <span>Vokabel-Sammlung</span>
+              <span id="vocabBookEyebrow">Aktives Buch</span>
             </div>
             <h2 class="section-title">Alle Vokabeln <span class="text-muted-light">auf einen Blick.</span></h2>
           </div>
@@ -375,9 +429,9 @@
         </div>
 
         <div class="toolbar-row">
-          <input type="search" id="vocabSearch" class="clean-input" placeholder="Suchen nach Latein, Deutsch, Stammform oder Lektion …" aria-label="Vokabeln durchsuchen">
-          <select id="vocabLessonFilter" class="clean-select" aria-label="Nach Lektion filtern">
-            <option value="all">Alle Lektionen</option>
+          <input type="search" id="vocabSearch" class="clean-input" placeholder="Suchen nach Latein, Deutsch, Stammform oder LW …" aria-label="Vokabeln durchsuchen">
+          <select id="vocabLessonFilter" class="clean-select" aria-label="Nach Lernwortschatz filtern">
+            <option value="all">Alle Lernwortschätze</option>
           </select>
           <select id="vocabPhaseFilter" class="clean-select" aria-label="Nach Phase filtern">
             <option value="all">Alle Phasen</option>
@@ -397,16 +451,14 @@
                 <th>Latein &amp; Stammformen</th>
                 <th>Deutsch</th>
                 <th>Wortart</th>
-                <th>Lektion</th>
+                <th>Lernwortschatz</th>
                 <th>Phase &amp; Fälligkeit</th>
                 <th class="col-actions">Aktionen</th>
               </tr>
             </thead>
             <tbody id="vocabTableBody"></tbody>
           </table>
-          <div id="vocabEmptyState" class="table-empty hidden">
-            Keine Vokabeln für diesen Filter gefunden.
-          </div>
+          <div id="vocabEmptyState" class="table-empty hidden">Keine Vokabeln für diesen Filter gefunden.</div>
         </div>
       </div>
     </section>
@@ -430,27 +482,15 @@
         </div>
 
         <div class="stats-kpi-grid">
-          <div class="bento-kpi">
-            <span class="kpi-label">Abgefragte Karten</span>
-            <strong class="kpi-val" id="statTotalAnswered">0</strong>
-          </div>
-          <div class="bento-kpi">
-            <span class="kpi-label">Trefferquote</span>
-            <strong class="kpi-val" id="statAccuracy">–</strong>
-          </div>
-          <div class="bento-kpi">
-            <span class="kpi-label">Längste Serie</span>
-            <strong class="kpi-val" id="statBestStreak">0</strong>
-          </div>
-          <div class="bento-kpi">
-            <span class="kpi-label">Langzeit (Phase 6)</span>
-            <strong class="kpi-val" id="statMastered">0</strong>
-          </div>
+          <div class="bento-kpi"><span class="kpi-label">Abgefragte Karten</span><strong class="kpi-val" id="statTotalAnswered">0</strong></div>
+          <div class="bento-kpi"><span class="kpi-label">Trefferquote</span><strong class="kpi-val" id="statAccuracy">–</strong></div>
+          <div class="bento-kpi"><span class="kpi-label">Längste Serie</span><strong class="kpi-val" id="statBestStreak">0</strong></div>
+          <div class="bento-kpi"><span class="kpi-label">Langzeit (Phase 6)</span><strong class="kpi-val" id="statMastered">0</strong></div>
         </div>
 
         <div class="stats-two-col">
           <div class="bento-panel">
-            <h3>6-Phasen-Verteilung</h3>
+            <h3>6-Phasen-Verteilung (aktives Buch)</h3>
             <div class="phase-bars" id="phaseBars"></div>
           </div>
           <div class="bento-panel">
@@ -474,15 +514,141 @@
           </span>
           <span class="brand-name">Latino</span>
         </div>
-        <p class="footer-note">Dein persönlicher Latein-Karteikartentrainer im 6-Phasen-System. Alle Lernstände bleiben lokal in deinem Browser gespeichert.</p>
+        <p class="footer-note">Dein persönlicher Latein-Karteikartentrainer im 6-Phasen-System mit Bücher-Verwaltung &amp; KI-Foto-Scanner.</p>
       </div>
       <div class="footer-right">
-        <span class="footer-tag">Bereit für GitHub Pages</span>
+        <span class="footer-tag">Latino · GitHub Pages</span>
       </div>
     </div>
   </footer>
 
-  <!-- Add / Edit Vocabulary Modal -->
+  <!-- ==================== MODAL: LOGIN / ACCOUNT ==================== -->
+  <dialog id="authModal" class="modal" closedby="any">
+    <form id="authForm" class="modal-form" method="dialog">
+      <div class="modal-header">
+        <h3 id="authModalTitle">Bei Latino anmelden</h3>
+        <button type="button" class="icon-close-btn" id="closeAuthModalBtn" aria-label="Schließen">✕</button>
+      </div>
+
+      <p class="modal-sub">Melde dich an, um eigene Bücher anzulegen, Vokabel-Fotos mit der KI zu scannen oder Bücher öffentlich einzureichen.</p>
+
+      <div class="form-grid">
+        <label class="field full">
+          <span>Benutzername *</span>
+          <input type="text" id="authUsername" class="clean-input" required placeholder="z. B. Leonardo2040 oder dein Name">
+        </label>
+        <label class="field full">
+          <span>Rolle</span>
+          <select id="authRole" class="clean-select">
+            <option value="user">Schüler / Nutzer</option>
+            <option value="admin">Admin (Bücher prüfen &amp; freigeben)</option>
+          </select>
+        </label>
+        <label class="field full">
+          <span>Gemini API-Key für KI-Foto-Scanner <small>(optional, bleibt nur lokal im Browser)</small></span>
+          <input type="password" id="authApiKey" class="clean-input" placeholder="AIza...">
+        </label>
+      </div>
+
+      <div class="modal-footer between">
+        <button type="button" class="btn btn-secondary danger-btn hidden" id="logoutBtn">Abmelden</button>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-secondary" id="cancelAuthBtn">Abbrechen</button>
+          <button type="submit" class="btn btn-primary">Anmelden</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== MODAL: ADD BOOK & AI PHOTO SCANNER ==================== -->
+  <dialog id="bookModal" class="modal modal-wide" closedby="any">
+    <form id="bookForm" class="modal-form" method="dialog">
+      <div class="modal-header">
+        <h3>Neues Buch hinzufügen &amp; Vokabeln per Foto scannen</h3>
+        <button type="button" class="icon-close-btn" id="closeBookModalBtn" aria-label="Schließen">✕</button>
+      </div>
+
+      <div class="form-grid">
+        <label class="field full">
+          <span>Buchtitel *</span>
+          <input type="text" id="bookTitleInput" class="clean-input" required placeholder="z. B. Sammlung ratio Lesebuch Latein Mittelstufe 2">
+        </label>
+        <label class="field">
+          <span>Kapitel / Untertitel</span>
+          <input type="text" id="bookSubtitleInput" class="clean-input" placeholder="z. B. Caesar, De bello Gallico">
+        </label>
+        <label class="field">
+          <span>Sichtbarkeit</span>
+          <select id="bookVisibilityInput" class="clean-select">
+            <option value="private">🔒 Privat (nur für mich)</option>
+            <option value="public">🌍 Öffentlich (zur Admin-Prüfung einreichen)</option>
+          </select>
+        </label>
+      </div>
+
+      <!-- AI Photo Scanner Box -->
+      <div class="ai-scanner-box">
+        <div class="ai-scanner-head">
+          <div>
+            <span class="chip chip-violet">KI-Foto-Scanner</span>
+            <h4>Vokabelseiten fotografieren oder hochladen</h4>
+            <p class="text-muted-light">Die KI liest Latein, Stammformen, deutsche Bedeutungen &amp; ordnet alles automatisch nach Lernwortschatz (LW 1, LW 2, …) ein.</p>
+          </div>
+        </div>
+
+        <div class="ai-key-row">
+          <input type="password" id="scannerApiKeyInput" class="clean-input" placeholder="Gemini API-Key (kostenlos über aistudio.google.com)">
+          <label class="btn btn-primary file-btn">
+            📷 Fotos auswählen
+            <input type="file" id="scannerPhotoInput" accept="image/*" multiple hidden>
+          </label>
+        </div>
+
+        <div id="scannerStatus" class="scanner-status hidden"></div>
+
+        <div id="scannerPreviewWrap" class="scanner-preview hidden">
+          <div class="scanner-preview-head">
+            <strong id="scannerPreviewCount">0 Vokabeln erkannt</strong>
+            <button type="button" class="text-btn" id="clearScannedBtn">Leeren</button>
+          </div>
+          <ul id="scannerPreviewList" class="scanner-preview-list"></ul>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cancelBookBtn">Abbrechen</button>
+        <button type="submit" class="btn btn-primary" id="saveBookBtn">Buch speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ==================== MODAL: WORD PICKER (EINZELNE WÖRTER WÄHLEN) ==================== -->
+  <dialog id="wordPickerModal" class="modal modal-wide" closedby="any">
+    <div class="modal-form">
+      <div class="modal-header">
+        <h3>Einzelne Wörter zum Üben auswählen</h3>
+        <button type="button" class="icon-close-btn" id="closeWordPickerBtn" aria-label="Schließen">✕</button>
+      </div>
+
+      <div class="picker-toolbar">
+        <input type="search" id="pickerSearch" class="clean-input" placeholder="Wort suchen …">
+        <button type="button" class="btn btn-secondary btn-sm" id="pickerSelectAllBtn">Alle wählen</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="pickerSelectNoneBtn">Keine</button>
+      </div>
+
+      <div id="wordPickerList" class="word-picker-list"></div>
+
+      <div class="modal-footer between">
+        <span class="text-muted-light" id="pickerCountLabel">0 Wörter ausgewählt</span>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-secondary" id="cancelWordPickerBtn">Abbrechen</button>
+          <button type="button" class="btn btn-primary" id="applyWordPickerBtn">Auswahl übernehmen</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ==================== MODAL: ADD / EDIT SINGLE VOCAB ==================== -->
   <dialog id="vocabModal" class="modal" closedby="any">
     <form id="vocabForm" class="modal-form" method="dialog">
       <div class="modal-header">
@@ -495,15 +661,15 @@
       <div class="form-grid">
         <label class="field">
           <span>Latein (Grundform) *</span>
-          <input type="text" id="inputLatin" class="clean-input" required placeholder="z. B. amīcus oder vincere">
+          <input type="text" id="inputLatin" class="clean-input" required placeholder="z. B. passus oder creāre">
         </label>
         <label class="field">
           <span>Stammformen / Genitiv &amp; Genus</span>
-          <input type="text" id="inputForms" class="clean-input" placeholder="z. B. amīcī, m. oder vincō, vīcī, victum">
+          <input type="text" id="inputForms" class="clean-input" placeholder="z. B. ūs, m. oder creō, creāvī, creātum">
         </label>
         <label class="field full">
           <span>Deutsche Bedeutung(en) * <small>(mit Komma trennen)</small></span>
-          <input type="text" id="inputGerman" class="clean-input" required placeholder="z. B. Freund, Gefährte">
+          <input type="text" id="inputGerman" class="clean-input" required placeholder="z. B. wählen, erschaffen">
         </label>
         <label class="field">
           <span>Wortart</span>
@@ -519,12 +685,12 @@
           </select>
         </label>
         <label class="field">
-          <span>Lektion</span>
-          <input type="text" id="inputLesson" class="clean-input" placeholder="z. B. Lektion 14" value="Eigene Vokabeln">
+          <span>Lernwortschatz (LW)</span>
+          <input type="text" id="inputLesson" class="clean-input" placeholder="z. B. LW 1" value="LW 1">
         </label>
         <label class="field full">
-          <span>Eselsbrücke / Merkhilfe (optional)</span>
-          <input type="text" id="inputHint" class="clean-input" placeholder="z. B. vgl. engl. victory">
+          <span>Eselsbrücke / Hinweis (optional)</span>
+          <input type="text" id="inputHint" class="clean-input" placeholder="z. B. vgl. Kreation">
         </label>
       </div>
 

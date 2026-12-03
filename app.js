@@ -1,19 +1,20 @@
 /* =========================================================
-   Latino — Phase-6 Karteikarten-Engine
+   Latino — Phase-6 Karteikarten, Bücher, KI-Scanner & Admin
    ========================================================= */
 
 (() => {
   "use strict";
 
   const STORAGE_KEYS = {
-    vocab: "tabula6_vocab_v1",
-    vocabVersion: "tabula6_vocab_version",
-    progress: "tabula6_progress_v1",
-    stats: "tabula6_stats_v1",
-    prefs: "tabula6_prefs_v1"
+    books: "latino_books_v2",
+    vocabVersion: "latino_vocab_version",
+    progress: "latino_progress_v2",
+    stats: "latino_stats_v2",
+    prefs: "latino_prefs_v2",
+    user: "latino_user_v1",
+    apiKey: "latino_gemini_api_key"
   };
 
-  // True Phase-6 spaced repetition intervals (in days)
   const PHASES = [
     { phase: 1, title: "Phase 1", subtitle: "Neu & Wiederholung", intervalDays: 0, label: "Sofort" },
     { phase: 2, title: "Phase 2", subtitle: "Erste Festigung", intervalDays: 1, label: "1 Tag" },
@@ -25,23 +26,29 @@
 
   const DAY_MS = 24 * 60 * 60 * 1000;
 
-  let vocabList = [];
-  let progressMap = {}; // { [id]: { phase: 1..6, dueAt: ts, correct: 0, wrong: 0, lastSeen: ts } }
-  let stats = { totalAnswered: 0, totalCorrect: 0, currentStreak: 0, bestStreak: 0, activeDays: [] };
+  let books = [];
+  let progressMap = {};
+  let stats = { totalAnswered: 0, totalCorrect: 0, currentStreak: 0, bestStreak: 0 };
+  let currentUser = null; // { username, role: "user"|"admin" }
   let prefs = {
+    activeBookId: "book-ratio-mittelstufe-1",
+    selectedLessons: [], // empty = all lessons
+    customWordIds: null, // null = use selectedLessons; array = specific word IDs
+    includeReview: false,
     sound: true,
-    mode: "flashcard", // default: Karteikarten (Phase-6 style)
+    mode: "flashcard",
     direction: "la-de",
-    lesson: "all",
     showForms: true
   };
 
   let session = null;
+  let pendingScannedWords = [];
+  let pendingAfterLogin = null;
 
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
 
-  // -------------------- Audio Feedback --------------------
+  // -------------------- Audio --------------------
   let audioCtx = null;
   function playTone(type) {
     if (!prefs.sound) return;
@@ -54,23 +61,20 @@
       const gain = audioCtx.createGain();
       osc.connect(gain);
       gain.connect(audioCtx.destination);
-
       if (type === "correct") {
         osc.type = "sine";
         osc.frequency.setValueAtTime(523.25, now);
         osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.08);
         gain.gain.setValueAtTime(0.07, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-        osc.start(now);
-        osc.stop(now + 0.21);
+        osc.start(now); osc.stop(now + 0.21);
       } else if (type === "wrong") {
         osc.type = "triangle";
         osc.frequency.setValueAtTime(240, now);
         osc.frequency.exponentialRampToValueAtTime(175, now + 0.14);
         gain.gain.setValueAtTime(0.07, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-        osc.start(now);
-        osc.stop(now + 0.21);
+        osc.start(now); osc.stop(now + 0.21);
       } else if (type === "finish") {
         [523.25, 659.25, 783.99].forEach((freq, i) => {
           const o = audioCtx.createOscillator();
@@ -79,99 +83,91 @@
           o.frequency.setValueAtTime(freq, now + i * 0.08);
           g.gain.setValueAtTime(0.06, now + i * 0.08);
           g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.25);
-          o.connect(g);
-          g.connect(audioCtx.destination);
-          o.start(now + i * 0.08);
-          o.stop(now + i * 0.08 + 0.27);
+          o.connect(g); g.connect(audioCtx.destination);
+          o.start(now + i * 0.08); o.stop(now + i * 0.08 + 0.27);
         });
       }
-    } catch {
-      // ignore
-    }
+    } catch { /* ignore */ }
   }
 
-  // -------------------- Persistence --------------------
-  function safeParse(str) {
-    try { return str ? JSON.parse(str) : null; } catch { return null; }
-  }
+  // -------------------- Storage --------------------
+  function safeParse(str) { try { return str ? JSON.parse(str) : null; } catch { return null; } }
 
   function loadState() {
-    const savedVersion = Number(localStorage.getItem(STORAGE_KEYS.vocabVersion) || 0);
-    const currentVersion = Number(window.VOCAB_VERSION || 1);
-    const savedVocab = safeParse(localStorage.getItem(STORAGE_KEYS.vocab));
+    const savedVer = Number(localStorage.getItem(STORAGE_KEYS.vocabVersion) || 0);
+    const curVer = Number(window.VOCAB_VERSION || 2);
+    const savedBooks = safeParse(localStorage.getItem(STORAGE_KEYS.books));
+    const defaults = structuredClone(window.DEFAULT_BOOKS || []);
 
-    if (!Array.isArray(savedVocab) || savedVocab.length === 0) {
-      vocabList = structuredClone(window.DEFAULT_VOCAB || []);
-      localStorage.setItem(STORAGE_KEYS.vocabVersion, String(currentVersion));
-      saveVocab();
-    } else if (currentVersion > savedVersion) {
-      const customWords = savedVocab.filter((w) => !String(w.id).startsWith("demo-"));
-      const defaultWords = structuredClone(window.DEFAULT_VOCAB || []);
-      const defaultIds = new Set(defaultWords.map((w) => w.id));
-      vocabList = [...defaultWords, ...customWords.filter((w) => !defaultIds.has(w.id))];
-      localStorage.setItem(STORAGE_KEYS.vocabVersion, String(currentVersion));
-      saveVocab();
+    if (!Array.isArray(savedBooks) || savedBooks.length === 0) {
+      books = defaults;
+      localStorage.setItem(STORAGE_KEYS.vocabVersion, String(curVer));
+      saveBooks();
+    } else if (curVer > savedVer) {
+      const defaultIds = new Set(defaults.map((b) => b.id));
+      const userBooks = savedBooks.filter((b) => !defaultIds.has(b.id));
+      books = [...defaults, ...userBooks];
+      localStorage.setItem(STORAGE_KEYS.vocabVersion, String(curVer));
+      saveBooks();
     } else {
-      vocabList = savedVocab;
+      books = savedBooks;
     }
 
-    const sp = safeParse(localStorage.getItem(STORAGE_KEYS.progress));
-    progressMap = sp && typeof sp === "object" ? sp : {};
-
+    progressMap = safeParse(localStorage.getItem(STORAGE_KEYS.progress)) || {};
     const ss = safeParse(localStorage.getItem(STORAGE_KEYS.stats));
-    if (ss && typeof ss === "object") stats = { ...stats, ...ss };
+    if (ss) stats = { ...stats, ...ss };
+    const sp = safeParse(localStorage.getItem(STORAGE_KEYS.prefs));
+    if (sp) prefs = { ...prefs, ...sp };
+    currentUser = safeParse(localStorage.getItem(STORAGE_KEYS.user));
 
-    const spr = safeParse(localStorage.getItem(STORAGE_KEYS.prefs));
-    if (spr && typeof spr === "object") prefs = { ...prefs, ...spr };
+    if (!books.some((b) => b.id === prefs.activeBookId) && books.length) {
+      prefs.activeBookId = books[0].id;
+    }
   }
 
-  function saveVocab() { localStorage.setItem(STORAGE_KEYS.vocab, JSON.stringify(vocabList)); }
+  function saveBooks() { localStorage.setItem(STORAGE_KEYS.books, JSON.stringify(books)); }
   function saveProgress() { localStorage.setItem(STORAGE_KEYS.progress, JSON.stringify(progressMap)); }
   function saveStats() { localStorage.setItem(STORAGE_KEYS.stats, JSON.stringify(stats)); }
   function savePrefs() { localStorage.setItem(STORAGE_KEYS.prefs, JSON.stringify(prefs)); }
+  function saveUser() {
+    if (currentUser) localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(currentUser));
+    else localStorage.removeItem(STORAGE_KEYS.user);
+  }
+
+  function getActiveBook() {
+    return books.find((b) => b.id === prefs.activeBookId) || books[0];
+  }
+
+  function getActiveWords() {
+    return getActiveBook()?.words || [];
+  }
 
   function getProgress(id) {
-    if (!progressMap[id]) {
-      progressMap[id] = { phase: 1, dueAt: 0, correct: 0, wrong: 0, lastSeen: 0 };
-    }
+    if (!progressMap[id]) progressMap[id] = { phase: 1, dueAt: 0, correct: 0, wrong: 0, lastSeen: 0 };
     return progressMap[id];
   }
 
-  function isCardDue(id, now = Date.now()) {
-    const p = getProgress(id);
-    return p.dueAt <= now;
-  }
+  function isCardDue(id, now = Date.now()) { return getProgress(id).dueAt <= now; }
 
   function formatDueLabel(dueAt) {
     const now = Date.now();
     if (!dueAt || dueAt <= now) return "Heute fällig";
     const diffDays = Math.ceil((dueAt - now) / DAY_MS);
-    if (diffDays === 1) return "Fällig morgen";
-    return `In ${diffDays} Tagen`;
+    return diffDays === 1 ? "Fällig morgen" : `In ${diffDays} Tagen`;
   }
 
-  function markTodayActive() {
-    const today = new Date().toISOString().slice(0, 10);
-    if (!Array.isArray(stats.activeDays)) stats.activeDays = [];
-    if (!stats.activeDays.includes(today)) {
-      stats.activeDays.push(today);
-    }
-  }
-
-  // -------------------- String Matching --------------------
+  // -------------------- Helpers --------------------
   function stripDiacritics(str) {
-    return String(str || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/ß/g, "ss");
+    return String(str || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss");
   }
 
   function normalizeAnswer(str, isGerman = false) {
-    let s = stripDiacritics(str.toLowerCase().trim());
-    s = s.replace(/\([^)]*\)/g, " ").replace(/[.,;:!?'"„“”‚‘’/\\-]/g, " ").replace(/\s+/g, " ").trim();
-    if (isGerman) {
-      s = s.replace(/^(der|die|das|ein|eine|einen|einem|einer|sich|etw|jdn|jdm)\s+/i, "");
-    }
+    let s = stripDiacritics(str.toLowerCase().trim())
+      .replace(/\([^)]*\)/g, " ")
+      .replace(/[.,;:!?'"„“”‚‘’/\\-]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (isGerman) s = s.replace(/^(der|die|das|ein|eine|einen|einem|einer|sich|etw|jdn|jdm)\s+/i, "");
     return s.trim();
   }
 
@@ -183,8 +179,7 @@
     for (let i = 1; i <= a.length; i++) {
       let cur = [i];
       for (let j = 1; j <= b.length; j++) {
-        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-        cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+        cur[j] = Math.min(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
       }
       for (let j = 0; j <= b.length; j++) prev[j] = cur[j];
     }
@@ -195,9 +190,7 @@
     const parts = userInput.split(/[,;/]+/).map((p) => normalizeAnswer(p, isGerman)).filter(Boolean);
     if (!parts.length) return { status: "wrong" };
     const targets = acceptedList.map((t) => normalizeAnswer(t, isGerman));
-    for (const part of parts) {
-      if (targets.includes(part)) return { status: "correct" };
-    }
+    for (const part of parts) if (targets.includes(part)) return { status: "correct" };
     for (const part of parts) {
       for (const target of targets) {
         const dist = levenshtein(part, target);
@@ -221,13 +214,93 @@
     return a;
   }
 
+  function sortLessons(lessons) {
+    return [...lessons].sort((a, b) => {
+      const na = parseInt(a.replace(/\D+/g, ""), 10);
+      const nb = parseInt(b.replace(/\D+/g, ""), 10);
+      if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
+      return a.localeCompare(b, "de");
+    });
+  }
+
   let toastTimer = null;
   function showToast(msg) {
     const el = $("#toast");
     el.textContent = msg;
     el.classList.remove("hidden");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add("hidden"), 2500);
+    toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
+  }
+
+  // -------------------- Account / Auth --------------------
+  function updateAccountUI() {
+    const dot = $("#accountDot");
+    const label = $("#accountLabel");
+    dot.classList.remove("online", "admin");
+    if (currentUser) {
+      label.textContent = currentUser.role === "admin" ? `${currentUser.username} · Admin` : currentUser.username;
+      dot.classList.add(currentUser.role === "admin" ? "admin" : "online");
+    } else {
+      label.textContent = "Anmelden";
+    }
+  }
+
+  function openAuthModal(onSuccess = null) {
+    pendingAfterLogin = onSuccess;
+    $("#authUsername").value = currentUser?.username || "";
+    $("#authRole").value = currentUser?.role || "user";
+    $("#authApiKey").value = localStorage.getItem(STORAGE_KEYS.apiKey) || "";
+    $("#logoutBtn").classList.toggle("hidden", !currentUser);
+    $("#authModalTitle").textContent = currentUser ? "Konto & Einstellungen" : "Bei Latino anmelden";
+    $("#authModal").showModal();
+    $("#authUsername").focus();
+  }
+
+  function handleAuthSubmit(e) {
+    e.preventDefault();
+    const username = $("#authUsername").value.trim();
+    if (!username) return;
+    let role = $("#authRole").value;
+    if (username.toLowerCase() === "leonardo2040") role = "admin";
+    const apiKey = $("#authApiKey").value.trim();
+    if (apiKey) localStorage.setItem(STORAGE_KEYS.apiKey, apiKey);
+
+    currentUser = { username, role };
+    saveUser();
+    updateAccountUI();
+    $("#authModal").close();
+    showToast(`Willkommen, ${username}${role === "admin" ? " (Admin)" : ""}!`);
+
+    if (typeof pendingAfterLogin === "function") {
+      const cb = pendingAfterLogin;
+      pendingAfterLogin = null;
+      cb();
+    } else {
+      renderBooksView();
+    }
+  }
+
+  function handleLogout() {
+    currentUser = null;
+    saveUser();
+    updateAccountUI();
+    $("#authModal").close();
+    renderBooksView();
+    showToast("Abgemeldet");
+  }
+
+  // -------------------- Selected Pool (LW Multi-Select + Individual Words) --------------------
+  function getSelectedPool() {
+    const allWords = getActiveWords();
+    if (Array.isArray(prefs.customWordIds) && prefs.customWordIds.length > 0) {
+      const idSet = new Set(prefs.customWordIds);
+      return allWords.filter((w) => idSet.has(w.id));
+    }
+    return allWords.filter((w) => {
+      if (!prefs.includeReview && w.isReview) return false;
+      if (prefs.selectedLessons.length > 0 && !prefs.selectedLessons.includes(w.lesson)) return false;
+      return true;
+    });
   }
 
   // -------------------- Navigation --------------------
@@ -237,7 +310,6 @@
       b.classList.toggle("active", active);
       b.setAttribute("aria-current", active ? "page" : "false");
     });
-
     $$(".view").forEach((v) => {
       const show = v.id === `view-${viewName}`;
       v.classList.toggle("hidden", !show);
@@ -245,40 +317,29 @@
     });
 
     if (viewName === "overview") renderOverview();
+    if (viewName === "books") renderBooksView();
     if (viewName === "vocab") renderVocabTable();
     if (viewName === "stats") renderStatsView();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  // -------------------- Overview (Hero + 6-Phase Bento) --------------------
-  function getLessonFilteredVocab() {
-    return vocabList.filter((w) => prefs.lesson === "all" || w.lesson === prefs.lesson);
-  }
-
-  function populateLessons() {
-    const lessons = [...new Set(vocabList.map((v) => v.lesson).filter(Boolean))].sort();
-    const fill = (el, val) => {
-      el.innerHTML = `<option value="all">Alle Lektionen</option>` +
-        lessons.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
-      el.value = lessons.includes(val) ? val : "all";
-    };
-    fill($("#overviewLessonFilter"), prefs.lesson);
-    fill($("#vocabLessonFilter"), $("#vocabLessonFilter").value || "all");
-  }
-
+  // -------------------- Overview --------------------
   function renderOverview() {
-    populateLessons();
-    $("#navVocabCount").textContent = String(vocabList.length);
-
-    const pool = getLessonFilteredVocab();
+    const book = getActiveBook();
+    const allWords = getActiveWords();
+    const pool = getSelectedPool();
     const now = Date.now();
     const dueCards = pool.filter((w) => isCardDue(w.id, now));
     const masteredCount = pool.filter((w) => getProgress(w.id).phase === 6).length;
 
-    // Glass Hero Card
+    $("#navBooksCount").textContent = String(getVisibleBooks().length);
+    $("#navVocabCount").textContent = String(allWords.length);
+    $("#heroActiveBookLabel").textContent = book ? book.title : "Kein Buch gewählt";
+    $("#selectorBookTitle").textContent = book ? book.title : "Kein Buch gewählt";
+
     $("#glassDueCount").textContent = String(dueCards.length);
     $("#glassStatusPill").textContent = dueCards.length > 0 ? "Fällig" : "Alles erledigt ✓";
-    $("#glassStreak").textContent = `${stats.currentStreak} richtig`;
+    $("#glassSelectedCount").textContent = `${pool.length} Wörter`;
     $("#glassMastered").textContent = `${masteredCount} / ${pool.length}`;
     $("#glassAccuracy").textContent = stats.totalAnswered > 0
       ? `${Math.round((stats.totalCorrect / stats.totalAnswered) * 100)}%`
@@ -286,22 +347,64 @@
 
     $("#heroStartDueLabel").textContent = dueCards.length > 0
       ? `Fällige Karten starten (${dueCards.length})`
-      : "Alle Karten frei üben";
+      : "Auswahl frei üben";
 
-    // Next review message
     if (dueCards.length > 0) {
-      $("#glassNextReviewText").textContent = `${dueCards.length} Vokabeln warten heute auf dich.`;
+      $("#glassNextReviewText").textContent = `${dueCards.length} Vokabeln aus deiner Auswahl warten heute.`;
     } else {
-      const future = pool
-        .map((w) => getProgress(w.id).dueAt)
-        .filter((t) => t > now)
-        .sort((a, b) => a - b);
+      const future = pool.map((w) => getProgress(w.id).dueAt).filter((t) => t > now).sort((a, b) => a - b);
       $("#glassNextReviewText").textContent = future.length
         ? `Nächste Wiederholung: ${formatDueLabel(future[0])}.`
-        : "Alle Vokabeln sind auf aktuellem Stand.";
+        : "Alle ausgewählten Vokabeln sind auf aktuellem Stand.";
     }
 
-    // Mini 6-phase strip inside glass card
+    // LW Multi-Select Chips
+    const lessons = sortLessons([...new Set(allWords.map((w) => w.lesson).filter(Boolean))]);
+    const lwBar = $("#lwChipBar");
+    lwBar.innerHTML = "";
+
+    const allChip = document.createElement("button");
+    allChip.type = "button";
+    const isAllSelected = prefs.selectedLessons.length === 0 && !prefs.customWordIds;
+    allChip.className = `lw-chip ${isAllSelected ? "active" : ""}`;
+    const totalMatchingReview = allWords.filter((w) => prefs.includeReview || !w.isReview).length;
+    allChip.innerHTML = `Alle <span class="lw-cnt">(${totalMatchingReview})</span>`;
+    allChip.addEventListener("click", () => {
+      prefs.selectedLessons = [];
+      prefs.customWordIds = null;
+      savePrefs();
+      renderOverview();
+    });
+    lwBar.appendChild(allChip);
+
+    lessons.forEach((lw) => {
+      const cnt = allWords.filter((w) => w.lesson === lw && (prefs.includeReview || !w.isReview)).length;
+      const chip = document.createElement("button");
+      chip.type = "button";
+      const active = !prefs.customWordIds && prefs.selectedLessons.includes(lw);
+      chip.className = `lw-chip ${active ? "active" : ""}`;
+      chip.innerHTML = `${escapeHtml(lw)} <span class="lw-cnt">(${cnt})</span>`;
+      chip.addEventListener("click", () => {
+        prefs.customWordIds = null;
+        if (prefs.selectedLessons.includes(lw)) {
+          prefs.selectedLessons = prefs.selectedLessons.filter((x) => x !== lw);
+        } else {
+          prefs.selectedLessons = [...prefs.selectedLessons, lw];
+        }
+        savePrefs();
+        renderOverview();
+      });
+      lwBar.appendChild(chip);
+    });
+
+    // Custom single-word selection banner
+    const hasCustom = Array.isArray(prefs.customWordIds) && prefs.customWordIds.length > 0;
+    $("#customSelectionBanner").classList.toggle("hidden", !hasCustom);
+    if (hasCustom) {
+      $("#customSelectionText").textContent = `Einzelauswahl aktiv: ${pool.length} handverlesene Vokabeln`;
+    }
+
+    // Phase Counts
     const counts = [0, 0, 0, 0, 0, 0];
     const dueByPhase = [0, 0, 0, 0, 0, 0];
     pool.forEach((w) => {
@@ -312,8 +415,7 @@
     });
     const maxCount = Math.max(1, ...counts);
 
-    const strip = $("#glassPhaseStrip");
-    strip.innerHTML = counts.map((c, i) => {
+    $("#glassPhaseStrip").innerHTML = counts.map((c, i) => {
       const h = Math.max(8, Math.round((c / maxCount) * 100));
       return `
         <div class="strip-col" title="Phase ${i + 1}: ${c} Karten">
@@ -323,7 +425,6 @@
       `;
     }).join("");
 
-    // 6-Phase Bento Grid
     const grid = $("#phaseBentoGrid");
     grid.innerHTML = "";
     PHASES.forEach((ph, idx) => {
@@ -350,16 +451,13 @@
       `;
       card.addEventListener("click", () => {
         const phaseWords = pool.filter((w) => getProgress(w.id).phase === ph.phase);
-        if (!phaseWords.length) {
-          showToast(`In ${ph.title} liegen aktuell keine Vokabeln.`);
-          return;
-        }
-        startSession({ words: phaseWords, label: `${ph.title} (${ph.label})`, updateSchedule: true });
+        if (!phaseWords.length) { showToast(`In ${ph.title} liegen aktuell keine Vokabeln.`); return; }
+        startSession({ words: phaseWords, label: `${ph.title} (${ph.label})` });
       });
       grid.appendChild(card);
     });
 
-    // Sync config controls
+    // Sync toggles
     $$("[data-mode]").forEach((b) => {
       const on = b.dataset.mode === prefs.mode;
       b.classList.toggle("active", on);
@@ -370,12 +468,363 @@
       b.classList.toggle("active", on);
       b.setAttribute("aria-checked", String(on));
     });
+    $("#includeReviewToggle").checked = prefs.includeReview;
     $("#showFormsToggle").checked = prefs.showForms;
+  }
+
+  // -------------------- Books View & Admin Approval --------------------
+  function getVisibleBooks() {
+    return books.filter((b) => {
+      if (b.visibility === "public" && b.status === "approved") return true;
+      if (currentUser && currentUser.role === "admin") return true;
+      if (currentUser && b.author === currentUser.username) return true;
+      return false;
+    });
+  }
+
+  function renderBooksView() {
+    const visible = getVisibleBooks();
+    $("#navBooksCount").textContent = String(visible.length);
+
+    // Admin pending queue
+    const isAdmin = currentUser?.role === "admin";
+    const pendingBooks = books.filter((b) => b.status === "pending");
+    $("#adminReviewSection").classList.toggle("hidden", !(isAdmin && pendingBooks.length > 0));
+    $("#adminPendingCount").textContent = `${pendingBooks.length} ausstehend`;
+
+    const adminList = $("#adminPendingList");
+    adminList.innerHTML = "";
+    pendingBooks.forEach((b) => {
+      const el = document.createElement("div");
+      el.className = "book-card";
+      el.innerHTML = `
+        <div>
+          <div class="book-card-tags">
+            <span class="chip chip-amber">In Prüfung</span>
+            <span class="chip chip-neutral">von ${escapeHtml(b.author || "Unbekannt")}</span>
+            <span class="chip chip-lavender">${b.words.length} Vokabeln</span>
+          </div>
+          <h3>${escapeHtml(b.title)}</h3>
+          <p>${escapeHtml(b.subtitle || "Ohne Untertitel")}</p>
+        </div>
+        <div class="book-card-actions">
+          <button class="btn btn-primary btn-sm approve-btn">✓ Freigeben (Öffentlich)</button>
+          <button class="btn btn-secondary btn-sm reject-btn">✕ Ablehnen (Privat)</button>
+          <button class="btn btn-secondary btn-sm inspect-btn">Vokabeln ansehen</button>
+        </div>
+      `;
+      el.querySelector(".approve-btn").addEventListener("click", () => {
+        b.visibility = "public";
+        b.status = "approved";
+        saveBooks();
+        renderBooksView();
+        showToast(`„${b.title}“ freigegeben & öffentlich!`);
+      });
+      el.querySelector(".reject-btn").addEventListener("click", () => {
+        b.visibility = "private";
+        b.status = "private";
+        saveBooks();
+        renderBooksView();
+        showToast(`„${b.title}“ auf Privat zurückgestellt.`);
+      });
+      el.querySelector(".inspect-btn").addEventListener("click", () => {
+        selectBook(b.id);
+        switchView("vocab");
+      });
+      adminList.appendChild(el);
+    });
+
+    // Main Books Grid
+    const grid = $("#booksGrid");
+    grid.innerHTML = "";
+    visible.forEach((b) => {
+      const isActive = b.id === prefs.activeBookId;
+      const lessonsCount = new Set(b.words.map((w) => w.lesson).filter(Boolean)).size;
+      const statusBadge = b.status === "approved"
+        ? `<span class="chip chip-mint">Öffentlich · Geprüft ✓</span>`
+        : b.status === "pending"
+          ? `<span class="chip chip-amber">Öffentlich · In Prüfung</span>`
+          : `<span class="chip chip-neutral">🔒 Privat</span>`;
+
+      const canManage = currentUser && (currentUser.role === "admin" || b.author === currentUser.username);
+      const card = document.createElement("div");
+      card.className = `book-card ${isActive ? "active-book" : ""}`;
+      card.innerHTML = `
+        <div>
+          <div class="book-card-tags">
+            ${statusBadge}
+            ${isActive ? `<span class="chip chip-violet">Aktives Buch</span>` : ""}
+          </div>
+          <h3>${escapeHtml(b.title)}</h3>
+          <p>${escapeHtml(b.subtitle || "")}</p>
+          <div class="book-meta">${b.words.length} Vokabeln · ${lessonsCount} Lernwortschätze · von ${escapeHtml(b.author || "Latino")}</div>
+        </div>
+        <div class="book-card-actions">
+          <button class="btn ${isActive ? "btn-secondary" : "btn-primary"} btn-sm use-book-btn">
+            ${isActive ? "Ausgewählt ✓" : "Dieses Buch lernen →"}
+          </button>
+          ${canManage && b.id !== "book-ratio-mittelstufe-1" ? `
+            <button class="btn btn-secondary btn-sm toggle-vis-btn">
+              ${b.visibility === "private" ? "🌍 Öffentlich einreichen" : "🔒 Auf Privat stellen"}
+            </button>
+          ` : ""}
+        </div>
+      `;
+      card.querySelector(".use-book-btn").addEventListener("click", () => {
+        selectBook(b.id);
+        switchView("overview");
+        showToast(`Aktives Buch: ${b.title}`);
+      });
+      const visBtn = card.querySelector(".toggle-vis-btn");
+      if (visBtn) {
+        visBtn.addEventListener("click", () => {
+          if (b.visibility === "private") {
+            b.visibility = "public";
+            b.status = currentUser.role === "admin" ? "approved" : "pending";
+            showToast(currentUser.role === "admin" ? "Buch veröffentlicht!" : "Zur Admin-Prüfung eingereicht!");
+          } else {
+            b.visibility = "private";
+            b.status = "private";
+            showToast("Buch auf Privat gestellt.");
+          }
+          saveBooks();
+          renderBooksView();
+        });
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  function selectBook(bookId) {
+    prefs.activeBookId = bookId;
+    prefs.selectedLessons = [];
+    prefs.customWordIds = null;
+    savePrefs();
+    renderOverview();
+  }
+
+  // -------------------- Add Book Modal & Gemini Vision AI Scanner --------------------
+  function openAddBookModal() {
+    if (!currentUser) {
+      showToast("Bitte melde dich zuerst an, um ein Buch hinzuzufügen.");
+      openAuthModal(() => openAddBookModal());
+      return;
+    }
+    pendingScannedWords = [];
+    $("#bookForm").reset();
+    $("#scannerApiKeyInput").value = localStorage.getItem(STORAGE_KEYS.apiKey) || "";
+    $("#scannerStatus").classList.add("hidden");
+    $("#scannerPreviewWrap").classList.add("hidden");
+    $("#bookModal").showModal();
+    $("#bookTitleInput").focus();
+  }
+
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const res = String(reader.result || "");
+        const base64 = res.split(",")[1];
+        resolve({ mimeType: file.type || "image/jpeg", data: base64 });
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handlePhotoScan(e) {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+
+    const apiKey = $("#scannerApiKeyInput").value.trim();
+    if (!apiKey) {
+      showToast("Bitte gib zuerst deinen Gemini API-Key ein (kostenlos über aistudio.google.com).");
+      $("#scannerApiKeyInput").focus();
+      e.target.value = "";
+      return;
+    }
+    localStorage.setItem(STORAGE_KEYS.apiKey, apiKey);
+
+    const statusEl = $("#scannerStatus");
+    statusEl.classList.remove("hidden");
+    statusEl.textContent = `⏳ KI analysiert ${files.length} Foto(s) und ordnet nach Lernwortschatz ein …`;
+
+    try {
+      const imageParts = [];
+      for (const f of files) {
+        const b64 = await fileToBase64(f);
+        imageParts.push({ inline_data: { mime_type: b64.mimeType, data: b64.data } });
+      }
+
+      const prompt = `Extrahiere alle Latein-Vokabeln aus diesen Buchseiten.
+Ordne jede Vokabel exakt dem sichtbaren Lernwortschatz zu (z. B. "LW 1", "LW 2", "Lektion 12" etc.).
+Antworte AUSSCHLIESSLICH mit gültigem JSON (ohne Markdown-Codeblock), als Array von Objekten:
+[
+  {
+    "lesson": "LW 1",
+    "latin": "Grundform mit Längenzeichen falls sichtbar",
+    "forms": "Stammformen oder Genitiv & Genus",
+    "german": ["Bedeutung 1", "Bedeutung 2"],
+    "wordClass": "Substantiv|Verb|Adjektiv|Adverb|Präposition|Konjunktion|Pronomen|Wendung",
+    "hint": "Eselsbrücke oder Lehnwort falls sichtbar, sonst leer",
+    "isReview": false
+  }
+]`;
+
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }, ...imageParts] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        }
+      );
+
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(`API-Fehler (${resp.status}): ${errText.slice(0, 120)}`);
+      }
+
+      const data = await resp.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+      const cleaned = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+      const extracted = JSON.parse(cleaned);
+
+      if (!Array.isArray(extracted) || extracted.length === 0) {
+        statusEl.textContent = "Keine Vokabeln erkannt. Bitte ein schärferes Foto versuchen.";
+        return;
+      }
+
+      extracted.forEach((w, idx) => {
+        if (w.latin && Array.isArray(w.german) && w.german.length) {
+          pendingScannedWords.push({
+            id: `scan-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+            lesson: w.lesson || "LW 1",
+            latin: String(w.latin).trim(),
+            forms: String(w.forms || "").trim(),
+            german: w.german.map((g) => String(g).trim()).filter(Boolean),
+            wordClass: w.wordClass || "Substantiv",
+            hint: String(w.hint || "").trim(),
+            isReview: Boolean(w.isReview)
+          });
+        }
+      });
+
+      statusEl.textContent = `✓ ${extracted.length} Vokabeln erfolgreich erkannt & nach Lernwortschatz sortiert!`;
+      renderScannedPreview();
+    } catch (err) {
+      statusEl.textContent = `Fehler beim KI-Scan: ${err.message}`;
+    } finally {
+      e.target.value = "";
+    }
+  }
+
+  function renderScannedPreview() {
+    const wrap = $("#scannerPreviewWrap");
+    wrap.classList.toggle("hidden", pendingScannedWords.length === 0);
+    $("#scannerPreviewCount").textContent = `${pendingScannedWords.length} Vokabeln bereit zum Speichern`;
+    $("#scannerPreviewList").innerHTML = pendingScannedWords.map((w) => `
+      <li>
+        <span><strong>${escapeHtml(w.latin)}</strong> (${escapeHtml(w.lesson)})</span>
+        <span class="text-muted-light">${escapeHtml(w.german.join(", "))}</span>
+      </li>
+    `).join("");
+  }
+
+  function handleSaveBook(e) {
+    e.preventDefault();
+    const title = $("#bookTitleInput").value.trim();
+    const subtitle = $("#bookSubtitleInput").value.trim();
+    const visibility = $("#bookVisibilityInput").value;
+    if (!title) return;
+
+    const status = visibility === "public"
+      ? (currentUser?.role === "admin" ? "approved" : "pending")
+      : "private";
+
+    const newBook = {
+      id: "book-" + Date.now(),
+      title,
+      subtitle: subtitle || `${pendingScannedWords.length} gescannte Vokabeln`,
+      author: currentUser?.username || "Nutzer",
+      visibility,
+      status,
+      createdAt: new Date().toISOString().slice(0, 10),
+      words: [...pendingScannedWords]
+    };
+
+    books.push(newBook);
+    saveBooks();
+    selectBook(newBook.id);
+    $("#bookModal").close();
+    renderBooksView();
+    showToast(status === "pending"
+      ? `Buch „${title}“ gespeichert & zur Admin-Prüfung eingereicht!`
+      : `Buch „${title}“ hinzugefügt!`);
+  }
+
+  // -------------------- Individual Word Picker Modal --------------------
+  let tempPickerIds = new Set();
+
+  function openWordPicker() {
+    const allWords = getActiveWords();
+    const currentPool = getSelectedPool();
+    tempPickerIds = new Set(currentPool.map((w) => w.id));
+    $("#pickerSearch").value = "";
+    renderWordPickerList();
+    $("#wordPickerModal").showModal();
+  }
+
+  function renderWordPickerList() {
+    const q = stripDiacritics($("#pickerSearch").value.toLowerCase().trim());
+    const allWords = getActiveWords().filter((w) => prefs.includeReview || !w.isReview);
+    const filtered = allWords.filter((w) => {
+      if (!q) return true;
+      return stripDiacritics(`${w.latin} ${w.german.join(" ")} ${w.lesson}`).toLowerCase().includes(q);
+    });
+
+    const grouped = new Map();
+    filtered.forEach((w) => {
+      const k = w.lesson || "Ohne LW";
+      if (!grouped.has(k)) grouped.set(k, []);
+      grouped.get(k).push(w);
+    });
+
+    const container = $("#wordPickerList");
+    container.innerHTML = "";
+    sortLessons([...grouped.keys()]).forEach((lw) => {
+      const header = document.createElement("div");
+      header.className = "picker-group-title";
+      header.textContent = lw;
+      container.appendChild(header);
+
+      grouped.get(lw).forEach((w) => {
+        const label = document.createElement("label");
+        label.className = "picker-item";
+        const checked = tempPickerIds.has(w.id);
+        label.innerHTML = `
+          <input type="checkbox" ${checked ? "checked" : ""}>
+          <span class="picker-item-latin">${escapeHtml(w.latin)}</span>
+          <span class="picker-item-german">${escapeHtml(w.german.join(", "))}</span>
+        `;
+        label.querySelector("input").addEventListener("change", (e) => {
+          if (e.target.checked) tempPickerIds.add(w.id);
+          else tempPickerIds.delete(w.id);
+          $("#pickerCountLabel").textContent = `${tempPickerIds.size} Wörter ausgewählt`;
+        });
+        container.appendChild(label);
+      });
+    });
+
+    $("#pickerCountLabel").textContent = `${tempPickerIds.size} Wörter ausgewählt`;
   }
 
   // -------------------- Session Engine (Phase-6) --------------------
   function startDueSession() {
-    const pool = getLessonFilteredVocab();
+    const pool = getSelectedPool();
     const now = Date.now();
     const due = pool.filter((w) => isCardDue(w.id, now));
     switchView("learn");
@@ -387,24 +836,21 @@
       const future = pool.map((w) => getProgress(w.id).dueAt).filter((t) => t > now).sort((a, b) => a - b);
       $("#nextDueDetail").textContent = future.length
         ? `Nächste fällige Karte: ${formatDueLabel(future[0])}. Du kannst aber jederzeit frei üben.`
-        : "Alle Karten wurden gelernt. Starte jederzeit eine freie Übungsrunde!";
+        : "Alle ausgewählten Karten wurden gelernt. Starte jederzeit eine freie Übungsrunde!";
       return;
     }
 
-    startSession({ words: due, label: "Phase-6 Tagesplan (Fällige Karten)", updateSchedule: true });
+    startSession({ words: due, label: "Phase-6 Tagesplan (Fällige Karten)" });
   }
 
   function startFreeSession() {
-    const pool = getLessonFilteredVocab();
-    if (!pool.length) {
-      showToast("Keine Vokabeln in dieser Lektion.");
-      return;
-    }
+    const pool = getSelectedPool();
+    if (!pool.length) { showToast("Bitte wähle mindestens einen Lernwortschatz oder ein Wort aus."); return; }
     switchView("learn");
-    startSession({ words: pool, label: "Freies Üben (Alle Karten)", updateSchedule: true });
+    startSession({ words: pool, label: "Freies Üben (Deine Auswahl)" });
   }
 
-  function startSession({ words, label, updateSchedule = true }) {
+  function startSession({ words, label }) {
     switchView("learn");
     $("#learnEmptyState").classList.add("hidden");
     $("#summaryPanel").classList.add("hidden");
@@ -417,33 +863,16 @@
     }));
 
     session = {
-      mode: prefs.mode,
-      label,
-      updateSchedule,
-      queue,
-      initialTotal: queue.length,
-      index: 0,
-      answered: 0,
-      correct: 0,
-      wrong: 0,
-      streak: 0,
-      bestStreak: 0,
-      missedWords: [],
-      awaitingNext: false,
-      lastResult: null,
-      hintLevel: 0,
-      fcFlipped: false
+      mode: prefs.mode, label, queue, index: 0,
+      answered: 0, correct: 0, wrong: 0, streak: 0, bestStreak: 0,
+      missedWords: [], awaitingNext: false, lastResult: null, hintLevel: 0, fcFlipped: false
     };
 
     renderCurrentCard();
   }
 
   function renderCurrentCard() {
-    if (!session || session.index >= session.queue.length) {
-      finishSession();
-      return;
-    }
-
+    if (!session || session.index >= session.queue.length) { finishSession(); return; }
     const item = session.queue[session.index];
     const { word, dir } = item;
     const p = getProgress(word.id);
@@ -469,12 +898,11 @@
     if (session.mode === "flashcard") {
       $("#standardCard").classList.add("hidden");
       $("#flashcardWrap").classList.remove("hidden");
-
       $("#flashcardInner").classList.remove("flipped");
       $("#fcDecisionBar").classList.add("hidden");
       $("#fcFlipCta").classList.remove("hidden");
 
-      $("#fcLesson").textContent = word.lesson || "Ohne Lektion";
+      $("#fcLesson").textContent = word.lesson || "LW";
       $("#fcWordClass").textContent = word.wordClass || "Vokabel";
       $("#fcDirection").textContent = dirLabel;
       $("#fcFrontWord").textContent = promptText;
@@ -494,14 +922,12 @@
     } else {
       $("#flashcardWrap").classList.add("hidden");
       $("#standardCard").classList.remove("hidden");
-
-      $("#cardLesson").textContent = word.lesson || "Ohne Lektion";
+      $("#cardLesson").textContent = word.lesson || "LW";
       $("#cardWordClass").textContent = word.wordClass || "Vokabel";
       $("#cardDirection").textContent = dirLabel;
       $("#promptWord").textContent = promptText;
       $("#promptForms").textContent = formsText;
       $("#promptForms").classList.toggle("hidden", !formsText);
-
       $("#hintArea").classList.add("hidden");
       $("#feedbackBanner").classList.add("hidden");
       $("#overrideCorrectBtn").classList.add("hidden");
@@ -510,8 +936,7 @@
         $("#writeForm").classList.remove("hidden");
         $("#mcContainer").classList.add("hidden");
         const input = $("#answerInput");
-        input.value = "";
-        input.disabled = false;
+        input.value = ""; input.disabled = false;
         input.placeholder = isLaDe ? "Deutsche Bedeutung eingeben …" : "Lateinische Grundform eingeben …";
         $("#checkAnswerBtn").disabled = false;
         $("#hintBtn").disabled = false;
@@ -529,16 +954,14 @@
     const { word, dir } = item;
     const isLaDe = dir === "la-de";
     const correctLabel = isLaDe ? word.german.join(", ") : word.latin;
-
-    const sameClass = vocabList.filter((w) => w.id !== word.id && w.wordClass === word.wordClass);
-    const others = vocabList.filter((w) => w.id !== word.id && w.wordClass !== word.wordClass);
+    const all = getActiveWords();
+    const sameClass = all.filter((w) => w.id !== word.id && w.wordClass === word.wordClass);
+    const others = all.filter((w) => w.id !== word.id && w.wordClass !== word.wordClass);
     const distractors = [...shuffle(sameClass), ...shuffle(others)].slice(0, 3);
-
     const options = shuffle([
       { label: correctLabel, isCorrect: true },
       ...distractors.map((w) => ({ label: isLaDe ? w.german.join(", ") : w.latin, isCorrect: false }))
     ]);
-
     const container = $("#mcContainer");
     container.innerHTML = "";
     options.forEach((opt, i) => {
@@ -547,45 +970,32 @@
       btn.className = "mc-option";
       btn.dataset.correct = String(opt.isCorrect);
       btn.innerHTML = `<span class="mc-key">${i + 1}</span><span>${escapeHtml(opt.label)}</span>`;
-      btn.addEventListener("click", () => handleMcChoice(btn, opt.isCorrect));
+      btn.addEventListener("click", () => {
+        if (!session || session.awaitingNext) return;
+        $$(".mc-option").forEach((b) => { b.disabled = true; if (b.dataset.correct === "true") b.classList.add("correct"); });
+        if (!opt.isCorrect) btn.classList.add("wrong");
+        recordPhaseResult(item, opt.isCorrect);
+        showFeedback(opt.isCorrect ? "correct" : "wrong", item, false);
+      });
       container.appendChild(btn);
     });
-  }
-
-  function handleMcChoice(btn, isCorrect) {
-    if (!session || session.awaitingNext) return;
-    $$(".mc-option").forEach((b) => {
-      b.disabled = true;
-      if (b.dataset.correct === "true") b.classList.add("correct");
-    });
-    if (!isCorrect) btn.classList.add("wrong");
-
-    const item = session.queue[session.index];
-    recordPhaseResult(item, isCorrect);
-    showFeedback(isCorrect ? "correct" : "wrong", item, false);
   }
 
   function handleWriteSubmit(e) {
     e.preventDefault();
     if (!session) return;
     if (session.awaitingNext) { nextCard(); return; }
-
     const input = $("#answerInput");
     const val = input.value.trim();
     if (!val) return;
-
     const item = session.queue[session.index];
     const isLaDe = item.dir === "la-de";
-    const targets = isLaDe ? item.word.german : [item.word.latin];
-    const res = evaluateTypedAnswer(val, targets, isLaDe);
-
+    const res = evaluateTypedAnswer(val, isLaDe ? item.word.german : [item.word.latin], isLaDe);
     input.disabled = true;
     $("#checkAnswerBtn").disabled = true;
     $("#hintBtn").disabled = true;
     $("#dontKnowBtn").disabled = true;
-
-    const ok = res.status === "correct" || res.status === "almost";
-    recordPhaseResult(item, ok);
+    recordPhaseResult(item, res.status === "correct" || res.status === "almost");
     showFeedback(res.status, item, true);
   }
 
@@ -605,17 +1015,14 @@
     const item = session.queue[session.index];
     const isLaDe = item.dir === "la-de";
     const target = isLaDe ? item.word.german[0] : item.word.latin;
-
     session.hintLevel++;
     let text = "";
-    if (session.hintLevel === 1 && item.word.hint) {
-      text = item.word.hint;
-    } else {
+    if (session.hintLevel === 1 && item.word.hint) text = item.word.hint;
+    else {
       const chars = Math.min(target.length, session.hintLevel + (item.word.hint ? 0 : 1));
       const masked = target.slice(0, chars) + "…";
       text = item.word.hint ? `${item.word.hint} · Beginnt mit „${masked}“` : `Beginnt mit „${masked}“`;
     }
-
     if (session.mode === "flashcard") {
       $("#fcFrontHint").textContent = `💡 ${text}`;
       $("#fcFrontHint").classList.remove("hidden");
@@ -630,11 +1037,9 @@
     session.awaitingNext = true;
     const banner = $("#feedbackBanner");
     banner.classList.remove("hidden", "is-correct", "is-almost", "is-wrong");
-
     const isLaDe = item.dir === "la-de";
     const solution = isLaDe ? item.word.german.join(", ") : item.word.latin;
     const formsInfo = item.word.forms ? ` · ${item.word.forms}` : "";
-
     if (status === "correct") {
       banner.classList.add("is-correct");
       $("#feedbackTitle").textContent = "Optime! Richtig";
@@ -648,7 +1053,6 @@
       $("#feedbackTitle").textContent = "Nicht gewusst · Zurück in Phase 1";
       $("#feedbackDetail").textContent = `Lösung: ${solution}${formsInfo}`;
     }
-
     $("#overrideCorrectBtn").classList.toggle("hidden", !(status === "wrong" && allowOverride));
     $("#nextCardBtn").focus();
   }
@@ -657,50 +1061,36 @@
     const word = item.word;
     const p = getProgress(word.id);
     session.prevPhase = p.phase;
-    session.prevDueAt = p.dueAt;
-
     const now = Date.now();
     p.lastSeen = now;
-    session.answered += 1;
-    stats.totalAnswered += 1;
-    markTodayActive();
+    session.answered++;
+    stats.totalAnswered++;
 
     if (isCorrect) {
-      if (session.updateSchedule) {
-        const nextPhase = item.isRetry ? p.phase : Math.min(6, p.phase + 1);
-        const intervalDays = PHASES[nextPhase - 1].intervalDays;
-        p.phase = nextPhase;
-        p.dueAt = now + intervalDays * DAY_MS;
-      }
-      p.correct += 1;
-      session.correct += 1;
-      session.streak += 1;
+      const nextPhase = item.isRetry ? p.phase : Math.min(6, p.phase + 1);
+      p.phase = nextPhase;
+      p.dueAt = now + PHASES[nextPhase - 1].intervalDays * DAY_MS;
+      p.correct++;
+      session.correct++;
+      session.streak++;
       session.bestStreak = Math.max(session.bestStreak, session.streak);
       session.lastResult = "correct";
-
-      stats.totalCorrect += 1;
-      stats.currentStreak += 1;
+      stats.totalCorrect++;
+      stats.currentStreak++;
       stats.bestStreak = Math.max(stats.bestStreak, stats.currentStreak);
       playTone("correct");
     } else {
-      if (session.updateSchedule) {
-        p.phase = 1;
-        p.dueAt = now;
-      }
-      p.wrong += 1;
-      session.wrong += 1;
+      p.phase = 1;
+      p.dueAt = now;
+      p.wrong++;
+      session.wrong++;
       session.streak = 0;
       session.lastResult = "wrong";
       stats.currentStreak = 0;
-
-      if (!session.missedWords.some((w) => w.id === word.id)) {
-        session.missedWords.push(word);
-      }
-      // Classic phase6 behavior: re-queue missed card at the end of the session
+      if (!session.missedWords.some((w) => w.id === word.id)) session.missedWords.push(word);
       session.queue.push({ word, dir: item.dir, isRetry: true });
       playTone("wrong");
     }
-
     saveProgress();
     saveStats();
   }
@@ -709,26 +1099,22 @@
     if (!session || !session.awaitingNext || session.lastResult !== "wrong") return;
     const item = session.queue[session.index];
     const p = getProgress(item.word.id);
-
-    // Revert wrong & remove re-queued copy
     if (session.queue.length > session.index + 1 && session.queue[session.queue.length - 1].word.id === item.word.id) {
       session.queue.pop();
     }
     p.wrong = Math.max(0, p.wrong - 1);
-    p.correct += 1;
+    p.correct++;
     const nextPhase = Math.min(6, (session.prevPhase || 1) + 1);
     p.phase = nextPhase;
     p.dueAt = Date.now() + PHASES[nextPhase - 1].intervalDays * DAY_MS;
     saveProgress();
-
     session.wrong = Math.max(0, session.wrong - 1);
-    session.correct += 1;
+    session.correct++;
     session.missedWords = session.missedWords.filter((w) => w.id !== item.word.id);
-    stats.totalCorrect += 1;
-    stats.currentStreak += 1;
+    stats.totalCorrect++;
+    stats.currentStreak++;
     stats.bestStreak = Math.max(stats.bestStreak, stats.currentStreak);
     saveStats();
-
     showToast(`Als gewusst gewertet → Phase ${nextPhase}`);
     nextCard();
   }
@@ -743,34 +1129,22 @@
 
   function decideFlashcard(isCorrect) {
     if (!session || session.mode !== "flashcard" || !session.fcFlipped) return;
-    const item = session.queue[session.index];
-    recordPhaseResult(item, isCorrect);
+    recordPhaseResult(session.queue[session.index], isCorrect);
     nextCard();
   }
 
-  function nextCard() {
-    if (!session) return;
-    session.index += 1;
-    renderCurrentCard();
-  }
+  function nextCard() { if (session) { session.index++; renderCurrentCard(); } }
 
   function finishSession() {
     playTone("finish");
     $("#quizStage").classList.add("hidden");
     $("#summaryPanel").classList.remove("hidden");
-
     const pct = session.answered > 0 ? Math.round((session.correct / session.answered) * 100) : 100;
     $("#sumCorrect").textContent = String(session.correct);
     $("#sumWrong").textContent = String(session.wrong);
     $("#sumPercent").textContent = `${pct}%`;
     $("#sumBestStreak").textContent = String(session.bestStreak);
-
-    $("#summaryTitle").textContent = pct === 100
-      ? "Optime! Alles fehlerfrei."
-      : pct >= 75
-        ? "Bene! Starke Lernrunde."
-        : "Runde abgeschlossen.";
-
+    $("#summaryTitle").textContent = pct === 100 ? "Optime! Alles fehlerfrei." : pct >= 75 ? "Bene! Starke Lernrunde." : "Runde abgeschlossen.";
     const missedList = $("#missedWordsList");
     missedList.innerHTML = "";
     if (session.missedWords.length > 0) {
@@ -787,16 +1161,25 @@
     }
   }
 
-  // -------------------- Vocabulary Manager --------------------
+  // -------------------- Vocab Table --------------------
   function renderVocabTable() {
-    populateLessons();
-    $("#navVocabCount").textContent = String(vocabList.length);
+    const book = getActiveBook();
+    const allWords = getActiveWords();
+    $("#vocabBookEyebrow").textContent = book ? book.title : "Vokabeln";
+    $("#navVocabCount").textContent = String(allWords.length);
+
+    const lessons = sortLessons([...new Set(allWords.map((w) => w.lesson).filter(Boolean))]);
+    const sel = $("#vocabLessonFilter");
+    const curVal = sel.value || "all";
+    sel.innerHTML = `<option value="all">Alle Lernwortschätze</option>` +
+      lessons.map((l) => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join("");
+    sel.value = lessons.includes(curVal) ? curVal : "all";
 
     const q = stripDiacritics($("#vocabSearch").value.toLowerCase().trim());
-    const lesson = $("#vocabLessonFilter").value;
+    const lesson = sel.value;
     const phaseFilter = $("#vocabPhaseFilter").value;
 
-    const filtered = vocabList.filter((w) => {
+    const filtered = allWords.filter((w) => {
       if (lesson !== "all" && w.lesson !== lesson) return false;
       const p = getProgress(w.id);
       if (phaseFilter !== "all" && String(p.phase) !== phaseFilter) return false;
@@ -821,7 +1204,7 @@
         </td>
         <td>${escapeHtml(w.german.join(", "))}</td>
         <td><span class="chip chip-lavender">${escapeHtml(w.wordClass || "–")}</span></td>
-        <td><span class="chip chip-neutral">${escapeHtml(w.lesson || "–")}</span></td>
+        <td><span class="chip chip-neutral">${escapeHtml(w.lesson || "–")}${w.isReview ? " ↻" : ""}</span></td>
         <td>
           <span class="chip ${p.phase === 6 ? "chip-mint" : "chip-violet"}">Phase ${p.phase}</span>
           <span class="due-sub">${formatDueLabel(p.dueAt)}</span>
@@ -845,14 +1228,14 @@
       $("#inputForms").value = word.forms || "";
       $("#inputGerman").value = word.german.join(", ");
       $("#inputWordClass").value = word.wordClass || "Substantiv";
-      $("#inputLesson").value = word.lesson || "";
+      $("#inputLesson").value = word.lesson || "LW 1";
       $("#inputHint").value = word.hint || "";
     } else {
       $("#modalTitle").textContent = "Neue Vokabel hinzufügen";
       $("#editVocabId").value = "";
       $("#vocabForm").reset();
       const cur = $("#vocabLessonFilter").value;
-      $("#inputLesson").value = cur !== "all" ? cur : "Eigene Vokabeln";
+      $("#inputLesson").value = cur !== "all" ? cur : "LW 1";
     }
     $("#vocabModal").showModal();
     $("#inputLatin").focus();
@@ -860,48 +1243,47 @@
 
   function saveVocabModal(e) {
     e.preventDefault();
+    const book = getActiveBook();
+    if (!book) return;
     const id = $("#editVocabId").value;
     const latin = $("#inputLatin").value.trim();
     const forms = $("#inputForms").value.trim();
     const german = $("#inputGerman").value.split(/[,;]+/).map((s) => s.trim()).filter(Boolean);
     const wordClass = $("#inputWordClass").value;
-    const lesson = $("#inputLesson").value.trim() || "Eigene Vokabeln";
+    const lesson = $("#inputLesson").value.trim() || "LW 1";
     const hint = $("#inputHint").value.trim();
     if (!latin || !german.length) return;
 
     if (id) {
-      const idx = vocabList.findIndex((w) => w.id === id);
-      if (idx !== -1) vocabList[idx] = { ...vocabList[idx], latin, forms, german, wordClass, lesson, hint };
+      const idx = book.words.findIndex((w) => w.id === id);
+      if (idx !== -1) book.words[idx] = { ...book.words[idx], latin, forms, german, wordClass, lesson, hint };
       showToast("Vokabel aktualisiert");
     } else {
-      vocabList.unshift({
-        id: "v-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
-        latin, forms, german, wordClass, lesson, hint
-      });
+      book.words.unshift({ id: "v-" + Date.now(), latin, forms, german, wordClass, lesson, hint, isReview: false });
       showToast("Neue Vokabel hinzugefügt");
     }
-
-    saveVocab();
+    saveBooks();
     $("#vocabModal").close();
     renderVocabTable();
     renderOverview();
   }
 
   function deleteVocab(id) {
-    const w = vocabList.find((x) => x.id === id);
+    const book = getActiveBook();
+    const w = book?.words.find((x) => x.id === id);
     if (!w || !confirm(`Vokabel „${w.latin}“ wirklich löschen?`)) return;
-    vocabList = vocabList.filter((x) => x.id !== id);
+    book.words = book.words.filter((x) => x.id !== id);
     delete progressMap[id];
-    saveVocab();
+    saveBooks();
     saveProgress();
     renderVocabTable();
     renderOverview();
     showToast("Vokabel gelöscht");
   }
 
-  // -------------------- Import / Export --------------------
+  // -------------------- Export / Import --------------------
   function exportVocab() {
-    const blob = new Blob([JSON.stringify(vocabList, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(getActiveWords(), null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -913,7 +1295,8 @@
 
   function importVocabFile(e) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    const book = getActiveBook();
+    if (!file || !book) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
@@ -929,30 +1312,26 @@
             if (cols[0] && cols[2]) {
               imported.push({
                 id: "imp-" + Date.now() + "-" + idx,
-                latin: cols[0],
-                forms: cols[1] || "",
+                latin: cols[0], forms: cols[1] || "",
                 german: cols[2].split(",").map((s) => s.trim()).filter(Boolean),
-                wordClass: cols[3] || "Substantiv",
-                lesson: cols[4] || "Importiert",
-                hint: cols[5] || ""
+                wordClass: cols[3] || "Substantiv", lesson: cols[4] || "Importiert", hint: cols[5] || "", isReview: false
               });
             }
           });
         }
-        const valid = imported.filter((w) => w.latin && Array.isArray(w.german) && w.german.length);
-        const existing = new Set(vocabList.map((w) => w.latin.toLowerCase()));
+        const existing = new Set(book.words.map((w) => w.latin.toLowerCase()));
         let added = 0;
-        valid.forEach((w, i) => {
+        imported.filter((w) => w.latin && Array.isArray(w.german) && w.german.length).forEach((w, i) => {
           if (!existing.has(w.latin.toLowerCase())) {
-            vocabList.push({
+            book.words.push({
               id: w.id || `imp-${Date.now()}-${i}`,
               latin: w.latin, forms: w.forms || "", german: w.german,
-              wordClass: w.wordClass || "Substantiv", lesson: w.lesson || "Importiert", hint: w.hint || ""
+              wordClass: w.wordClass || "Substantiv", lesson: w.lesson || "Importiert", hint: w.hint || "", isReview: Boolean(w.isReview)
             });
             added++;
           }
         });
-        saveVocab();
+        saveBooks();
         renderVocabTable();
         renderOverview();
         showToast(`${added} neue Vokabeln importiert`);
@@ -965,41 +1344,32 @@
     reader.readAsText(file);
   }
 
-  // -------------------- Stats View --------------------
+  // -------------------- Stats --------------------
   function renderStatsView() {
+    const words = getActiveWords();
     $("#statTotalAnswered").textContent = String(stats.totalAnswered);
-    $("#statAccuracy").textContent = stats.totalAnswered > 0
-      ? `${Math.round((stats.totalCorrect / stats.totalAnswered) * 100)}%`
-      : "–";
+    $("#statAccuracy").textContent = stats.totalAnswered > 0 ? `${Math.round((stats.totalCorrect / stats.totalAnswered) * 100)}%` : "–";
     $("#statBestStreak").textContent = String(stats.bestStreak);
-    $("#statMastered").textContent = String(vocabList.filter((w) => getProgress(w.id).phase === 6).length);
+    $("#statMastered").textContent = String(words.filter((w) => getProgress(w.id).phase === 6).length);
 
     const counts = [0, 0, 0, 0, 0, 0];
-    vocabList.forEach((w) => {
-      const idx = Math.min(6, Math.max(1, getProgress(w.id).phase)) - 1;
-      counts[idx]++;
-    });
-    const total = Math.max(1, vocabList.length);
+    words.forEach((w) => { counts[Math.min(6, Math.max(1, getProgress(w.id).phase)) - 1]++; });
+    const total = Math.max(1, words.length);
+    $("#phaseBars").innerHTML = PHASES.map((ph, i) => `
+      <div class="phase-bar-row">
+        <span>${ph.title} (${ph.label})</span>
+        <div class="phase-bar-track"><div class="phase-bar-fill" style="width:${Math.round((counts[i] / total) * 100)}%"></div></div>
+        <strong>${counts[i]}</strong>
+      </div>
+    `).join("");
 
-    $("#phaseBars").innerHTML = PHASES.map((ph, i) => {
-      const pct = Math.round((counts[i] / total) * 100);
-      return `
-        <div class="phase-bar-row">
-          <span>${ph.title} (${ph.label})</span>
-          <div class="phase-bar-track"><div class="phase-bar-fill" style="width:${pct}%"></div></div>
-          <strong>${counts[i]}</strong>
-        </div>
-      `;
-    }).join("");
-
-    const problems = vocabList
+    const problems = words
       .map((w) => ({ w, p: getProgress(w.id) }))
       .filter(({ p }) => p.wrong > 0)
       .sort((a, b) => b.p.wrong - a.p.wrong)
       .slice(0, 6);
 
-    const list = $("#problemWordsList");
-    list.innerHTML = problems.length
+    $("#problemWordsList").innerHTML = problems.length
       ? problems.map(({ w, p }) => `
           <li>
             <div><strong>${escapeHtml(w.latin)}</strong> <span class="text-muted-light">· ${escapeHtml(w.german.join(", "))}</span></div>
@@ -1010,9 +1380,9 @@
   }
 
   function resetAllProgress() {
-    if (!confirm("Alle Phasen und Statistiken wirklich zurücksetzen? Deine Vokabeln bleiben erhalten.")) return;
+    if (!confirm("Alle Phasen und Statistiken wirklich zurücksetzen? Deine Bücher & Vokabeln bleiben erhalten.")) return;
     progressMap = {};
-    stats = { totalAnswered: 0, totalCorrect: 0, currentStreak: 0, bestStreak: 0, activeDays: [] };
+    stats = { totalAnswered: 0, totalCorrect: 0, currentStreak: 0, bestStreak: 0 };
     saveProgress();
     saveStats();
     renderStatsView();
@@ -1026,33 +1396,33 @@
     $(".icon-sound-off").classList.toggle("hidden", prefs.sound);
   }
 
-  // -------------------- Events --------------------
+  // -------------------- Bind Events --------------------
   function bindEvents() {
-    $("#brandHomeLink").addEventListener("click", (e) => {
-      e.preventDefault();
-      session = null;
-      switchView("overview");
-    });
+    $("#brandHomeLink").addEventListener("click", (e) => { e.preventDefault(); session = null; switchView("overview"); });
 
     $$(".nav-link").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (btn.dataset.view === "learn") {
-          startDueSession();
-        } else {
-          session = null;
-          switchView(btn.dataset.view);
-        }
+        if (btn.dataset.view === "learn") startDueSession();
+        else { session = null; switchView(btn.dataset.view); }
       });
     });
 
+    $("#accountBtn").addEventListener("click", () => openAuthModal());
+    $("#closeAuthModalBtn").addEventListener("click", () => $("#authModal").close());
+    $("#cancelAuthBtn").addEventListener("click", () => $("#authModal").close());
+    $("#authModal").addEventListener("click", (e) => { if (e.target === $("#authModal")) $("#authModal").close(); });
+    $("#authForm").addEventListener("submit", handleAuthSubmit);
+    $("#logoutBtn").addEventListener("click", handleLogout);
+
     $("#navStartBtn").addEventListener("click", startDueSession);
     $("#heroStartDueBtn").addEventListener("click", () => {
-      const pool = getLessonFilteredVocab();
-      const due = pool.filter((w) => isCardDue(w.id));
+      const due = getSelectedPool().filter((w) => isCardDue(w.id));
       if (due.length > 0) startDueSession();
       else startFreeSession();
     });
     $("#heroPracticeAllBtn").addEventListener("click", startFreeSession);
+    $("#heroSwitchBookBtn").addEventListener("click", () => switchView("books"));
+    $("#selectorChangeBookBtn").addEventListener("click", () => switchView("books"));
     $("#glassOpenVocabBtn").addEventListener("click", () => switchView("vocab"));
 
     $("#soundToggle").addEventListener("click", () => {
@@ -1062,40 +1432,60 @@
       if (prefs.sound) playTone("correct");
     });
 
-    // Overview config
     $$("[data-mode]").forEach((b) => {
-      b.addEventListener("click", () => {
-        prefs.mode = b.dataset.mode;
-        savePrefs();
-        renderOverview();
-      });
+      b.addEventListener("click", () => { prefs.mode = b.dataset.mode; savePrefs(); renderOverview(); });
     });
     $$("[data-direction]").forEach((b) => {
-      b.addEventListener("click", () => {
-        prefs.direction = b.dataset.direction;
-        savePrefs();
-        renderOverview();
-      });
+      b.addEventListener("click", () => { prefs.direction = b.dataset.direction; savePrefs(); renderOverview(); });
     });
-    $("#overviewLessonFilter").addEventListener("change", (e) => {
-      prefs.lesson = e.target.value;
+    $("#includeReviewToggle").addEventListener("change", (e) => {
+      prefs.includeReview = e.target.checked;
+      prefs.customWordIds = null;
       savePrefs();
       renderOverview();
     });
-    $("#showFormsToggle").addEventListener("change", (e) => {
-      prefs.showForms = e.target.checked;
-      savePrefs();
+    $("#showFormsToggle").addEventListener("change", (e) => { prefs.showForms = e.target.checked; savePrefs(); });
+
+    // Word picker
+    $("#openWordPickerBtn").addEventListener("click", openWordPicker);
+    $("#closeWordPickerBtn").addEventListener("click", () => $("#wordPickerModal").close());
+    $("#cancelWordPickerBtn").addEventListener("click", () => $("#wordPickerModal").close());
+    $("#wordPickerModal").addEventListener("click", (e) => { if (e.target === $("#wordPickerModal")) $("#wordPickerModal").close(); });
+    $("#pickerSearch").addEventListener("input", renderWordPickerList);
+    $("#pickerSelectAllBtn").addEventListener("click", () => {
+      getActiveWords().filter((w) => prefs.includeReview || !w.isReview).forEach((w) => tempPickerIds.add(w.id));
+      renderWordPickerList();
     });
+    $("#pickerSelectNoneBtn").addEventListener("click", () => { tempPickerIds.clear(); renderWordPickerList(); });
+    $("#applyWordPickerBtn").addEventListener("click", () => {
+      if (tempPickerIds.size === 0) { showToast("Bitte mindestens 1 Wort auswählen."); return; }
+      prefs.customWordIds = [...tempPickerIds];
+      savePrefs();
+      $("#wordPickerModal").close();
+      renderOverview();
+      showToast(`${tempPickerIds.size} Wörter ausgewählt`);
+    });
+    $("#clearCustomSelectionBtn").addEventListener("click", () => {
+      prefs.customWordIds = null;
+      savePrefs();
+      renderOverview();
+    });
+
+    // Books & Scanner
+    $("#openAddBookBtn").addEventListener("click", openAddBookModal);
+    $("#closeBookModalBtn").addEventListener("click", () => $("#bookModal").close());
+    $("#cancelBookBtn").addEventListener("click", () => $("#bookModal").close());
+    $("#bookModal").addEventListener("click", (e) => { if (e.target === $("#bookModal")) $("#bookModal").close(); });
+    $("#scannerPhotoInput").addEventListener("change", handlePhotoScan);
+    $("#clearScannedBtn").addEventListener("click", () => { pendingScannedWords = []; renderScannedPreview(); });
+    $("#bookForm").addEventListener("submit", handleSaveBook);
 
     // Learn stage
     $("#quitSessionBtn").addEventListener("click", () => { session = null; switchView("overview"); });
     $("#emptyPracticeAllBtn").addEventListener("click", startFreeSession);
     $("#emptyBackBtn").addEventListener("click", () => switchView("overview"));
 
-    $("#flashcardScene").addEventListener("click", (e) => {
-      if (e.target.closest("#fcHintBtn")) return;
-      flipFlashcard();
-    });
+    $("#flashcardScene").addEventListener("click", (e) => { if (!e.target.closest("#fcHintBtn")) flipFlashcard(); });
     $("#fcFlipBtn").addEventListener("click", flipFlashcard);
     $("#fcHintBtn").addEventListener("click", (e) => { e.stopPropagation(); showHint(); });
     $("#fcWrongBtn").addEventListener("click", () => decideFlashcard(false));
@@ -1108,9 +1498,7 @@
     $("#overrideCorrectBtn").addEventListener("click", overrideAsCorrect);
 
     $("#retryMissedBtn").addEventListener("click", () => {
-      if (session?.missedWords?.length) {
-        startSession({ words: [...session.missedWords], label: "Fehler-Wiederholung", updateSchedule: true });
-      }
+      if (session?.missedWords?.length) startSession({ words: [...session.missedWords], label: "Fehler-Wiederholung" });
     });
     $("#newRoundBtn").addEventListener("click", startFreeSession);
     $("#backToOverviewBtn").addEventListener("click", () => { session = null; switchView("overview"); });
@@ -1119,8 +1507,8 @@
     $("#addVocabBtn").addEventListener("click", () => openVocabModal());
     $("#closeModalBtn").addEventListener("click", () => $("#vocabModal").close());
     $("#cancelModalBtn").addEventListener("click", () => $("#vocabModal").close());
-    $("#vocabForm").addEventListener("submit", saveVocabModal);
     $("#vocabModal").addEventListener("click", (e) => { if (e.target === $("#vocabModal")) $("#vocabModal").close(); });
+    $("#vocabForm").addEventListener("submit", saveVocabModal);
 
     $("#vocabSearch").addEventListener("input", renderVocabTable);
     $("#vocabLessonFilter").addEventListener("change", renderVocabTable);
@@ -1131,43 +1519,27 @@
 
     // Keyboard shortcuts
     document.addEventListener("keydown", (e) => {
-      if (!session || $("#vocabModal").open) return;
+      if (!session || $("#vocabModal").open || $("#authModal").open || $("#bookModal").open || $("#wordPickerModal").open) return;
       const inInput = document.activeElement?.tagName === "INPUT";
-
       if (session.mode === "flashcard") {
-        if (e.code === "Space") {
-          e.preventDefault();
-          flipFlashcard();
-        } else if (!session.fcFlipped && e.key.toLowerCase() === "h") {
-          e.preventDefault();
-          showHint();
-        } else if (session.fcFlipped && e.key === "1") {
-          decideFlashcard(false);
-        } else if (session.fcFlipped && (e.key === "2" || e.key === "Enter")) {
-          e.preventDefault();
-          decideFlashcard(true);
-        }
+        if (e.code === "Space") { e.preventDefault(); flipFlashcard(); }
+        else if (!session.fcFlipped && e.key.toLowerCase() === "h") { e.preventDefault(); showHint(); }
+        else if (session.fcFlipped && e.key === "1") decideFlashcard(false);
+        else if (session.fcFlipped && (e.key === "2" || e.key === "Enter")) { e.preventDefault(); decideFlashcard(true); }
       } else if (session.mode === "mc") {
         if (!session.awaitingNext && ["1", "2", "3", "4"].includes(e.key)) {
           const btn = $$(".mc-option")[Number(e.key) - 1];
           if (btn && !btn.disabled) btn.click();
-        } else if (session.awaitingNext && e.key === "Enter") {
-          e.preventDefault();
-          nextCard();
-        }
+        } else if (session.awaitingNext && e.key === "Enter") { e.preventDefault(); nextCard(); }
       } else if (session.mode === "write") {
-        if (session.awaitingNext && e.key === "Enter") {
-          e.preventDefault();
-          nextCard();
-        } else if (!inInput && !session.awaitingNext && e.key.toLowerCase() === "h") {
-          e.preventDefault();
-          showHint();
-        }
+        if (session.awaitingNext && e.key === "Enter") { e.preventDefault(); nextCard(); }
+        else if (!inInput && !session.awaitingNext && e.key.toLowerCase() === "h") { e.preventDefault(); showHint(); }
       }
     });
   }
 
   loadState();
+  updateAccountUI();
   applySoundUI();
   bindEvents();
   renderOverview();
